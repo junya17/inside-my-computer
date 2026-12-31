@@ -2,7 +2,7 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.8.0 Resource Growth Inspector — experimental, local-only.**
+**Status: v0.9.0 Security Monitor — experimental, local-only.**
 
 ## What it does
 
@@ -417,7 +417,7 @@ macOS). These checks do not replace a long-duration macOS performance test.
 - v0.6: FD metadata and aggregate count history (implemented)
 - v0.7: aggregate Mach/Unix system-call counters and rate chart (implemented)
 - v0.8: RSS and FD sustained-growth candidates (implemented)
-- v0.9: suspicious process and network observations
+- v0.9: local process and network review signals (implemented)
 - Later: optional read-only AI diagnosis, bounded execution and audit records
 
 Built as an independent learning and engineering project.
@@ -497,3 +497,45 @@ wait. The demo touches at most 40 MiB of buffers and opens at most 20 pipe
 FDs, holds them briefly, then closes/releases them and exits. Ctrl+C also
 cleans up. It intentionally holds resources temporarily, not a real leak.
 Check sustained-growth candidates, stop/clear, and switch processes.
+
+## Security Monitor (v0.9)
+
+Two independent opt-in 5-second observers: all process inventory metadata
+(reuses the existing cached process tree; no additional system scan),
+and network metadata for the selected verified PID only. Initial observation
+is the reference, not an alert. Subsequent consecutive observations produce
+explainable review signals:
+
+| Signal | Meaning |
+| --- | --- |
+| New process / PID reuse | Informational appearance of verified identity, not proof of launch |
+| Name change / PPID change | Review candidate for the same verified process; normal exec/reparenting is possible |
+| New globally classified remote endpoint | Review candidate, observed established TCP or UDP remote endpoint; no direction or reputation inferred |
+| New non-loopback TCP listener | Review candidate, includes wildcard bind; not proof of reachability or firewall exposure |
+
+The current network table shows qualifying endpoints even on the initial
+or partial snapshot. GET /api/processes/{pid}/review-network?create_time=...
+uses the existing permission-respecting bounded socket helper, validates
+PID + creation time twice, then deduplicates endpoint metadata (no FD,
+packet contents, DNS, IP enrichment, or outbound requests). Address scope
+uses Python ipaddress classification, with special handling of
+IPv4-mapped IPv6, multicast, wildcard, loopback and link-local addresses.
+Globally classified does not mean reachable, malicious or foreign.
+
+A partial/truncated network observation resets the comparison; stale gaps
+over 15 seconds, non-increasing timestamps, failures, hiding the tab and
+stopping break continuity. Duplicate cached process samples are ignored.
+Unknown process identity/name/parent are not treated as a change.
+Process metadata is non-atomic and can miss short-lived processes. A newly
+observed endpoint is relative to the immediately preceding complete
+snapshot, not a historical reputation claim. The last 200 events and
+current reference snapshots live only in browser RAM, no SQLite or export;
+changing selection removes old network events. No automatic blocking,
+process termination, security verdict, or root privileges.
+
+Manual check: turn on process observation, then open and close Terminal
+or a local application; verify new-process observations without an alarm.
+Select the monitoring server (loopback listener should not count), then
+a browser you already use and turn on network observation; initial
+existing global remotes are context, subsequent endpoint changes are
+review candidates. Do not open unknown endpoints just to generate events.

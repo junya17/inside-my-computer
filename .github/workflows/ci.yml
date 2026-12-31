@@ -47,4 +47,5 @@ jobs:
           node --check syscall.js
           node --check growth.js
           node --check security_review.js
+          node --check timeline.js
           node --test tests/*.test.cjs

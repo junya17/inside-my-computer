@@ -160,6 +160,7 @@ function stopReview(source,status="観測停止") {
 
 function clearReview() {
   reviewEvents=[];reviewDropped=0;
+  if(typeof window!=="undefined")window.dispatchEvent(new Event("imc-timeline-reset"));
   stopReview("process","履歴消去");
   stopReview("network","履歴消去");
 }
@@ -197,6 +198,7 @@ function initializeReview(){
   window.addEventListener("imc-selection-changed",()=>{
     // Erase old target's network endpoint history; global process observation stays independent.
     reviewEvents=reviewEvents.filter(r=>r.source!=="network");
+    if(typeof window!=="undefined")window.dispatchEvent(new Event("imc-timeline-reset"));
     stopReview("network","観測待ち");
   });
   document.addEventListener("visibilitychange",()=>{

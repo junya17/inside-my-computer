@@ -2,7 +2,7 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.9.0 Security Monitor — experimental, local-only.**
+**Status: v0.10.0 Event Timeline — experimental, local-only.**
 
 ## What it does
 
@@ -418,6 +418,7 @@ macOS). These checks do not replace a long-duration macOS performance test.
 - v0.7: aggregate Mach/Unix system-call counters and rate chart (implemented)
 - v0.8: RSS and FD sustained-growth candidates (implemented)
 - v0.9: local process and network review signals (implemented)
+- v0.10: shared-time-axis event and system history review (implemented)
 - Later: optional read-only AI diagnosis, bounded execution and audit records
 
 Built as an independent learning and engineering project.
@@ -539,3 +540,43 @@ Select the monitoring server (loopback listener should not count), then
 a browser you already use and turn on network observation; initial
 existing global remotes are context, subsequent endpoint changes are
 review candidates. Do not open unknown endpoints just to generate events.
+
+## Event Timeline (v0.10)
+
+Open Event Timeline and choose 5 minutes, 15 minutes, 1 hour or 24 hours,
+with optional explicit ending time. Press **時間軸を取得**. The snapshot
+combines four existing observation sources without new server collection
+or a database schema change:
+
+- System CPU/RAM averages and network RX/TX rates: existing SQLite history
+  endpoint, at most 360 buckets. Disk rates and sample count are displayed
+  in cursor detail. Blank means no measurement, not zero; no interpolation
+  across missing buckets. History failure leaves the event lanes usable.
+- Process lifecycle: up to 500 existing server-memory events (appearance,
+  disappearance, PID replacement); all use observation timestamps.
+- Security Monitor: up to 200 existing browser-memory observations, only
+  review candidates on the timeline to avoid duplicating lifecycle
+  appearance/PID reuse records. Exact endpoint metadata is visible locally
+  as in Security Monitor, never persisted.
+- Resource Growth Inspector: up to 120 browser-memory transitions into
+  candidate state with PID + creation time, observed wall-clock time,
+  metric, median difference and window span. Consecutive candidate samples
+  do not create duplicate events; a gap breaks the active state. Detection
+  time is not the estimated start of growth.
+
+Click an event's 時刻へ action, chart or slider to inspect its containing
+half-open interval [start,end). The chart aligns event markers to actual
+reported observation wall time, while averages are drawn at bucket
+midpoints. Use Play for 0.4-second-per-bucket browsing, not real-time
+recreation. Table is paginated (50 rows); maximum event inputs are bounded
+at 820. Events without a persistent metric sample still appear.
+
+Sources are explicitly distinguished: SQLite vs server RAM vs browser RAM.
+The snapshot is frozen until manually refreshed, and clears when the
+selected target changes or source history is cleared, so stale private
+endpoint copies do not remain in the panel. Browser refresh loses browser
+events, and server restart loses lifecycle events. Clock changes, retention
+limits, polling, permissions and asynchronous observations can obscure or
+misalign temporal relationships; coincidence does not establish causality.
+Empty event intervals do not prove inactivity. No event database, export,
+AI diagnosis, process control or external calls in this release.

@@ -70,3 +70,15 @@ test("failure stops polling and marks a break",async()=>{
   assert.equal(run("growthHistory.at(-1).rss"),null);
   assert.equal(run("growthBusy"),false);
 });
+
+test("timeline records candidate onset once, breaks on missing, clears with target",()=>{
+  const run=environment();
+  run('for(let i=0;i<10;i++)recordGrowth(sample(i,i*3));');
+  assert.equal(run('growthTimelineEvents.filter(e=>e.kind==="fd").length'),1);
+  assert.equal(run('growthTimelineEvents[0].pid'),42);
+  assert.equal(run('growthTimelineEvents[0].created'),123);
+  run('recordGrowth(null);for(let i=20;i<30;i++)recordGrowth(sample(i,i*3));');
+  assert.equal(run('growthTimelineEvents.filter(e=>e.kind==="fd").length'),2);
+  run('stopGrowth({clear:true});');
+  assert.equal(run('growthTimelineEvents.length'),0);
+});

@@ -2,7 +2,7 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.5.0 Process Tree & Lifecycle — experimental, local-only.**
+**Status: v0.5.1 Process Tree & Lifecycle + Relationship Map — experimental, local-only.**
 
 ## What it does
 
@@ -260,7 +260,20 @@ approximately every three seconds. It continues collecting when the browser is
 closed or the panel is paused. The browser reads the same snapshot across tabs;
 refreshes do not trigger extra OS enumeration. Search by name or PID, expand or
 collapse branches, page through 100 visible rows, and select a readable process
-for the existing inspectors. The tree uses reported PPID as an **observed** link,
+for the existing inspectors.
+
+**v0.5.1 Relationship Map:** an interactive parent/center/child/grandchild
+diagram built from the exact same defensive forest as the table. Select any
+readable node to move the center, or use the table's 図 button to jump directly
+to it. A separate 中心を解析 button sends the verified center to the existing
+inspector. The diagram starts from the selected process (if available), otherwise
+a readable root (prefer PID 1). Up to four direct children per page and two
+grandchildren per visible branch keep the view legible; counts show the number
+of linked children, and clicking a branch reveals its full paginated child list.
+The layout stacks branches on small screens. The current center is identified
+by PID plus creation time; if it disappears, becomes unreadable or is reused,
+the diagram reports that rather than silently retargeting. The graph is local
+presentation only; no additional process collection or API fields are needed. The tree uses reported PPID as an **observed** link,
 not proof of an atomic parent/child relationship. Missing/unknown parents,
 self-links, newer parent identities and cycles are conservatively separated
 into roots; a genuine reparented process may therefore appear as a root.
@@ -295,7 +308,8 @@ into roots; a genuine reparented process may therefore appear as a root.
 ### Manual validation on macOS
 
 1. Launch the dashboard normally, open Process Tree and search for the Python
-   monitoring process. Check the parent PID and select it for inspection.
+   monitoring process. Click 図 and check the parent and child nodes. Click a
+   linked node to recenter and use 中心を解析 to select it for inspection.
 2. In a second Terminal tab run `sleep 30`. Wait one or more inventory scans,
    search for `sleep`, and check the appearance event and parent shell.
 3. Interrupt your own sleep command with Ctrl+C and wait for the next scan.

@@ -427,9 +427,27 @@
           <div><span>出現 / 消失（起動後累計）</span><strong id="tree-changes">—</strong></div>
           <div><span>PID再利用検出（起動後累計）</span><strong id="tree-replaced">—</strong></div>
         </div>
+        <div class="process-graph-panel" id="process-graph">
+          <div class="process-graph-heading">
+            <h3>Relationship Map</h3>
+            <span id="graph-status" class="description" role="status">サンプル待ち…</span>
+          </div>
+          <div class="recorded-controls graph-controls">
+            <button type="button" class="recorded-button" id="graph-root">ルートを表示</button>
+            <button type="button" class="recorded-button" id="graph-selection" disabled>解析対象を表示</button>
+            <button type="button" class="recorded-button" id="graph-inspect" disabled>中心を解析</button>
+          </div>
+          <div id="graph-diagram" class="process-graph-diagram" aria-label="観測された親子プロセス関係"></div>
+          <div class="recorded-controls graph-pagination" id="graph-pagination" hidden>
+            <button type="button" id="graph-prev" class="recorded-button" disabled>← 前の子</button>
+            <span id="graph-page" class="description">—</span>
+            <button type="button" id="graph-next" class="recorded-button" disabled>次の子 →</button>
+          </div>
+          <p class="description graph-note">ノードを選ぶと中心を移動できます。下の一覧の「図」から任意のPIDを表示。線は観測した親子関係で、確定的な生成経路ではありません。</p>
+        </div>
         <div class="table-wrapper analysis-table tree-table">
           <table>
-            <thead><tr><th>Process / 親子関係</th><th>PID</th><th>PPID</th><th>作成時刻（OS報告）</th><th>解析</th></tr></thead>
+            <thead><tr><th>Process / 親子関係</th><th>PID</th><th>PPID</th><th>作成時刻（OS報告）</th><th>図・解析</th></tr></thead>
             <tbody id="tree-rows"></tbody>
           </table>
         </div>

@@ -13,7 +13,7 @@ int main(int argc, char *argv[]) {
     // PIDを受け取る
     if (argc != 2) {
         fprintf(stderr, "Usage: %s <PID>\n", argv[0]);
-        return 1;
+        return 2;
     }
 
     char *end = NULL;
@@ -25,7 +25,7 @@ int main(int argc, char *argv[]) {
         *end != '\0' || value <= 0 ||
         value > INT_MAX) {
         fprintf(stderr, "Invalid PID\n");
-        return 1;
+        return 2;
     }
 
     pid_t pid = (pid_t)value;
@@ -42,6 +42,7 @@ int main(int argc, char *argv[]) {
     }
 
     // libprocからスレッドID一覧を取得
+    errno = 0;
     int bytes = proc_pidinfo(
         pid,
         PROC_PIDLISTTHREADS,
@@ -51,7 +52,16 @@ int main(int argc, char *argv[]) {
     );
 
     if (bytes <= 0) {
+        int error = errno;
         perror("PROC_PIDLISTTHREADS");
+        free(thread_ids);
+        if (error == EACCES || error == EPERM) return 3;
+        if (error == ESRCH) return 4;
+        return 1;
+    }
+
+    // Reject malformed lengths before indexing the buffer.
+    if ((size_t)bytes > capacity || (size_t)bytes % sizeof(uint64_t) != 0) {
         free(thread_ids);
         return 1;
     }

@@ -1,18 +1,59 @@
 import os
 import time
 import json
+import logging
+import math
+import sys
+from contextlib import asynccontextmanager
 import subprocess
 from pathlib import Path
+from threading import BoundedSemaphore
 import psutil
 from fastapi import FastAPI, Query, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from sampler import Sampler, SnapshotUnavailable
 
 
 # ========================================
 # 1. 基本設定
 # ========================================
 
-app = FastAPI(title="Inside My Computer")
+logger = logging.getLogger(__name__)
+SYSTEM_INTERVAL = 1.0
+PROCESS_INTERVAL = 2.0
+SNAPSHOT_MAX_AGE = 10.0
+NATIVE_HELPER_SLOTS = BoundedSemaphore(2)
+
+@asynccontextmanager
+async def lifespan(app):
+    reset_counters()
+    sampler = Sampler({
+        "system": (SYSTEM_INTERVAL, collect_system_info),
+        "processes": (PROCESS_INTERVAL, collect_processes),
+    })
+    app.state.sampler = sampler
+    sampler.start()
+    try:
+        yield
+    finally:
+        sampler.stop()
+
+app = FastAPI(title="Inside My Computer", version="0.2.0", lifespan=lifespan)
+# Restrict the Host header to prevent DNS-rebinding access to local telemetry.
+# The default launcher also binds strictly to IPv4 loopback.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+@app.middleware("http")
+async def private_api(request, call_next):
+    # No CORS opt-in; avoid browser caches holding process telemetry.
+    # The client-address check is defense in depth for accidental non-loopback binding.
+    if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+        return JSONResponse({"detail": "Loopback access only"}, status_code=403)
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 # app.py が存在するディレクトリ
 BASE_DIR = Path(__file__).resolve().parent
@@ -37,6 +78,24 @@ previous_swap_time = None
 # キー: (PID, 作成時刻)
 # 値: (CPU累積時間, 測定時刻)
 previous_cpu_times = {}
+system_cpu_ready = False
+
+
+def reset_counters():
+    global previous_disk, previous_disk_time, previous_network, previous_network_time
+    global previous_swap, previous_swap_time, previous_cpu_times, system_cpu_ready
+    previous_disk = previous_disk_time = None
+    previous_network = previous_network_time = None
+    previous_swap = previous_swap_time = None
+    previous_cpu_times = {}
+    system_cpu_ready = False
+
+
+def latest_sample(name):
+    try:
+        return app.state.sampler.latest(name, max_age=SNAPSHOT_MAX_AGE)
+    except SnapshotUnavailable:
+        raise HTTPException(status_code=503, detail=f"{name} sample unavailable")
 
 
 # ========================================
@@ -62,10 +121,10 @@ def calculate_speed(current, previous, elapsed):
     previous: 前回の累積バイト数
     elapsed : 経過秒数
     """
-    if elapsed <= 0:
-        return 0.0
+    if elapsed <= 0 or current < previous:
+        return None
 
-    difference = max(0, current - previous)
+    difference = current - previous
     return round(difference / elapsed / MIB, 2)
 
 
@@ -82,19 +141,20 @@ def get_disk_speed():
 
     # ディスク情報が取得できない場合
     if current is None:
+        previous_disk = previous_disk_time = None
         return {
-            "read_speed": 0.0,
-            "write_speed": 0.0,
+            "read_speed": None,
+            "write_speed": None,
         }
 
-    # 初回は比較対象がないため0を返す
+    # 初回は比較対象がないためNoneを返す
     if previous_disk is None:
         previous_disk = current
         previous_disk_time = now
 
         return {
-            "read_speed": 0.0,
-            "write_speed": 0.0,
+            "read_speed": None,
+            "write_speed": None,
         }
 
     elapsed = now - previous_disk_time
@@ -135,9 +195,10 @@ def get_network_speed():
 
     # ネットワーク情報が取得できない場合
     if current is None:
+        previous_network = previous_network_time = None
         return {
-            "download": 0.0,
-            "upload": 0.0,
+            "download": None,
+            "upload": None,
         }
 
     if previous_network is None:
@@ -145,8 +206,8 @@ def get_network_speed():
         previous_network_time = now
 
         return {
-            "download": 0.0,
-            "upload": 0.0,
+            "download": None,
+            "upload": None,
         }
 
     elapsed = now - previous_network_time
@@ -183,8 +244,8 @@ def get_swap_info():
     current = psutil.swap_memory()
     now = time.monotonic()
 
-    swap_in_speed = 0.0
-    swap_out_speed = 0.0
+    swap_in_speed = None
+    swap_out_speed = None
 
     if previous_swap is not None:
         elapsed = now - previous_swap_time
@@ -222,10 +283,13 @@ def get_swap_info():
 def get_memory_pressure():
     """macOSのメモリプレッシャーを取得する"""
 
+    if sys.platform != "darwin":
+        return "UNKNOWN"
+
     try:
         result = subprocess.run(
             [
-                "sysctl",
+                "/usr/sbin/sysctl",
                 "-n",
                 "kern.memorystatus_vm_pressure_level",
             ],
@@ -283,13 +347,17 @@ def get_javascript():
 # ========================================
 
 
-@app.get("/api/system")
-def get_system_info():
-    """CPU・RAM・Swap・Disk・Networkの情報を返す"""
+def collect_system_info():
+    """CPU・RAM・Swap・Disk・Networkを単一の収集スレッドで測定する。"""
+    global system_cpu_ready
 
     # CPU使用率
     cpu = psutil.cpu_percent(interval=None)
     cores = psutil.cpu_percent(interval=None, percpu=True)
+    if not system_cpu_ready:
+        # psutilの初回の非ブロッキングCPU値には比較対象がない。
+        cpu, cores = None, [None] * len(cores)
+    system_cpu_ready = True
 
     # 物理メモリ
     memory = psutil.virtual_memory()
@@ -327,13 +395,7 @@ def get_system_info():
 # ========================================
 
 
-@app.get("/api/processes")
-def get_processes(
-    sort: str = Query(
-        default="cpu",
-        pattern="^(cpu|rss)$",
-    ),
-):
+def collect_processes():
     """
     プロセスごとのCPU・メモリ使用量を取得する。
 
@@ -346,7 +408,8 @@ def get_processes(
     processes = []
     current_cpu_times = {}
 
-    now = time.monotonic()
+    # psutil may cache Process objects by PID. Refresh before each collection.
+    psutil.process_iter.cache_clear()
 
     # OSから実行中のプロセスを列挙
     for proc in psutil.process_iter(
@@ -366,7 +429,12 @@ def get_processes(
             # ----------------------------------------
 
             cpu_times = proc.cpu_times()
+            now = time.monotonic()
             cpu_total = cpu_times.user + cpu_times.system
+            if info["create_time"] is None:
+                continue
+            if psutil.Process(info["pid"]).create_time() != info["create_time"]:
+                continue
 
             # PIDの再利用を考慮して作成時刻も使う
             key = (
@@ -376,17 +444,14 @@ def get_processes(
 
             previous = previous_cpu_times.get(key)
 
-            cpu_percent = 0.0
+            cpu_percent = None
 
             if previous is not None:
                 old_cpu, old_time = previous
                 elapsed = now - old_time
 
-                if elapsed > 0:
-                    cpu_percent = max(
-                        0.0,
-                        (cpu_total - old_cpu) / elapsed * 100,
-                    )
+                if elapsed > 0 and cpu_total >= old_cpu:
+                    cpu_percent = (cpu_total - old_cpu) / elapsed * 100
 
             # 次回のCPU計算用に保存
             current_cpu_times[key] = (
@@ -414,11 +479,9 @@ def get_processes(
                     "name": info["name"] or "Unknown",
                     # PIDの再利用を判定するための作成時刻
                     "create_time": info["create_time"],
-                    "cpu": round(cpu_percent, 1),
-                    "memory": round(
-                        info["memory_percent"] or 0,
-                        1,
-                    ),
+                    "cpu": round(cpu_percent, 1) if cpu_percent is not None else None,
+                    "memory": (round(info["memory_percent"], 1)
+                               if info["memory_percent"] is not None else None),
                     "rss_mib": rss_mib,
                 }
             )
@@ -434,28 +497,37 @@ def get_processes(
     # CPU時間の測定結果を更新
     previous_cpu_times = current_cpu_times
 
-    # ----------------------------------------
-    # 並び順を切り替える
-    # ----------------------------------------
+    return processes
 
-    if sort == "rss":
-        # RSSが取得できないプロセスは最後にする
-        processes.sort(
-            key=lambda p: (
-                p["rss_mib"] is not None,
-                p["rss_mib"] if p["rss_mib"] is not None else 0,
-            ),
-            reverse=True,
-        )
 
-    else:
-        processes.sort(
-            key=lambda p: p["cpu"],
-            reverse=True,
-        )
+@app.get("/api/system")
+def get_system_info():
+    snapshot = latest_sample("system")
+    return {
+        **snapshot.data,
+        "sampled_at": snapshot.sampled_at,
+        "sample_monotonic_ms": snapshot.monotonic * 1000,
+    }
 
-    # 上位10プロセスを返す
-    return processes[:10]
+
+@app.get("/api/processes")
+def get_processes(sort: str = Query(default="cpu", pattern="^(cpu|rss)$")):
+    snapshot = latest_sample("processes")
+    key = "rss_mib" if sort == "rss" else "cpu"
+    # Sort a new list: clients cannot mutate a shared sample or its baseline.
+    return sorted(snapshot.data, key=lambda p: (p[key] is not None,
+                  p[key] if p[key] is not None else 0), reverse=True)[:10]
+
+
+def validate_pid(pid):
+    if not 0 < pid <= 2**31 - 1:
+        raise HTTPException(status_code=400, detail="Invalid PID")
+
+
+def check_identity(pid, create_time):
+    # Construct a fresh object: psutil.Process.create_time() may cache its result.
+    if psutil.Process(pid).create_time() != create_time:
+        raise HTTPException(status_code=409, detail="Process identity changed")
 
 
 # ========================================
@@ -470,20 +542,20 @@ def get_process_detail(pid: int):
     Top 10の順位には影響されない。
     """
 
+    validate_pid(pid)
     try:
         # PIDを指定してプロセスを取得
         process = psutil.Process(pid)
 
-        # プロセスの物理メモリ使用量
-        memory = process.memory_info()
-
-        # プロセスが作られた時刻
         create_time = process.create_time()
+        memory = process.memory_info()
+        name = process.name()
+        check_identity(pid, create_time)
 
         # ブラウザへJSON形式で返す
         return {
             "pid": pid,
-            "name": process.name(),
+            "name": name,
             "create_time": create_time,
             "rss_mib": round(memory.rss / MIB, 1),
         }
@@ -515,31 +587,40 @@ def inspect_process(pid: int):
     Process Inspector画面で使用する。
     """
 
+    validate_pid(pid)
     try:
         # PIDからプロセスオブジェクトを取得
         process = psutil.Process(pid)
 
+        create_time = process.create_time()
+        started = time.monotonic()
         # プロセスのメモリ情報
         memory = process.memory_info()
 
         # CPUの累積実行時間
         cpu_times = process.cpu_times()
+        sampled_ms = (started + time.monotonic()) * 500
+        name = process.name()
+        status = process.status()
+        thread_count = process.num_threads()
+        check_identity(pid, create_time)
 
         # プロセスの詳細情報をJSONで返す
         return {
             "pid": pid,
             # プロセス名
-            "name": process.name(),
+            "name": name,
             # PID再利用を検出するための作成時刻
-            "create_time": process.create_time(),
+            "create_time": create_time,
+            "sample_monotonic_ms": sampled_ms,
             # プロセスの状態
-            "status": process.status(),
+            "status": status,
             # 物理メモリ使用量（MiB）
             "rss_mib": round(memory.rss / MIB, 2),
             # 仮想メモリサイズ（MiB）
             "vms_mib": round(memory.vms / MIB, 2),
             # OSスレッド数
-            "threads": process.num_threads(),
+            "threads": thread_count,
             # 累積CPU時間（秒）
             "cpu_times": {
                 "user": cpu_times.user,
@@ -575,11 +656,7 @@ def inspect_threads(pid: int):
     """
 
     # PIDの簡単な入力検証
-    if pid <= 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid PID",
-        )
+    validate_pid(pid)
 
     try:
         # プロセスの存在と基本情報を確認
@@ -592,53 +669,64 @@ def inspect_threads(pid: int):
         # C言語の実行ファイルを子プロセスとして起動
         # stdout: JSONデータ
         # stderr: エラーメッセージ
-        result = subprocess.run(
-            [str(LIBPROC_HELPER), str(pid)],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
+        if not NATIVE_HELPER_SLOTS.acquire(blocking=False):
+            raise HTTPException(status_code=503, detail="Native helper busy")
+        try:
+            started = time.monotonic()
+            result = subprocess.run(
+                [str(LIBPROC_HELPER), str(pid)],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            sampled_ms = (started + time.monotonic()) * 500
+        finally:
+            NATIVE_HELPER_SLOTS.release()
 
         # Cプログラムが失敗した場合
+        if result.returncode == 3:
+            raise HTTPException(status_code=403, detail="Thread access denied")
+        if result.returncode == 4:
+            raise HTTPException(status_code=404, detail="Process not found")
         if result.returncode != 0:
-            raise HTTPException(
-                status_code=403,
-                detail={
-                    "message": "libproc could not read threads",
-                    "error": result.stderr.strip(),
-                },
-            )
+            logger.warning("Native thread helper failed with exit code %s", result.returncode)
+            raise HTTPException(status_code=502, detail="Native thread helper failed")
 
         # JSON文字列をPythonの辞書に変換
         data = json.loads(result.stdout)
 
         # Cヘルパーが返したPIDを確認
-        if data["pid"] != pid:
+        if type(data["pid"]) is not int or data["pid"] != pid:
             raise HTTPException(
                 status_code=502,
                 detail="Helper returned a different PID",
             )
 
         # PIDが途中で再利用されていないか確認
-        if process.create_time() != create_time:
-            raise HTTPException(
-                status_code=409,
-                detail="Process identity changed",
-            )
+        check_identity(pid, create_time)
 
         # 既存のJavaScriptが期待する形式に変換
         thread_list = []
-
-        for thread in data["threads"]:
-            thread_list.append(
-                {
-                    "tid": thread["id"],
-                    "user_time": thread["user_time"],
-                    "system_time": thread["system_time"],
-                    "run_state": thread["run_state"],
-                }
-            )
+        # 64-bit TIDs are strings on the wire (JavaScript Number is not exact).
+        enumerated = data["thread_count"]
+        threads = data["threads"]
+        if (type(enumerated) is not int or not 0 <= enumerated <= 4096
+                or not isinstance(threads, list) or len(threads) > enumerated):
+            raise ValueError("Invalid thread list")
+        seen = set()
+        for thread in threads:
+            tid = thread["id"]
+            user, system = thread["user_time"], thread["system_time"]
+            state = thread["run_state"]
+            if (type(tid) is not int or not 0 < tid < 2**64 or tid in seen
+                    or any(type(t) not in (int, float) or not math.isfinite(t) or t < 0
+                           for t in (user, system))
+                    or type(state) is not int):
+                raise ValueError("Invalid thread record")
+            seen.add(tid)
+            thread_list.append({"tid": str(tid), "user_time": user,
+                                "system_time": system, "run_state": state})
 
         return {
             "pid": pid,
@@ -647,7 +735,9 @@ def inspect_threads(pid: int):
             # 詳細取得できたスレッド数
             "thread_count": len(thread_list),
             # OSが列挙したスレッド数
-            "enumerated_thread_count": data["thread_count"],
+            "enumerated_thread_count": enumerated,
+            "possibly_truncated": enumerated == 4096,
+            "sample_monotonic_ms": sampled_ms,
             "threads": thread_list,
         }
 
@@ -669,13 +759,11 @@ def inspect_threads(pid: int):
             detail="libproc helper timed out",
         )
 
-    except OSError as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Could not launch libproc helper: {exc}",
-        )
+    except OSError:
+        logger.warning("Could not launch native thread helper")
+        raise HTTPException(status_code=503, detail="Native thread helper unavailable")
 
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError, OverflowError):
         raise HTTPException(
             status_code=502,
             detail="Invalid JSON from libproc helper",
@@ -730,3 +818,9 @@ def debug_threads():
             for thread in threads
         ],
     }
+
+
+if __name__ == "__main__":
+    import uvicorn
+    # Single worker prevents duplicate collectors; never expose process data to the LAN.
+    uvicorn.run(app, host="127.0.0.1", port=8000, proxy_headers=False)

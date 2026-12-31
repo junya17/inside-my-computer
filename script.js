@@ -9,6 +9,8 @@
 const HISTORY_LIMIT = 60;
 const SYSTEM_INTERVAL_MS = 1000;
 const PROCESS_INTERVAL_MS = 2000;
+const REQUEST_TIMEOUT_MS = 8000;
+const THREAD_DENIED_RETRY_MS = 30000;
 
 const CORE_COLORS = [
   "#50b5ff",
@@ -26,16 +28,15 @@ let processSort = "cpu";
 let selectedProcessPid = null;
 let selectedProcessName = null;
 let selectedProcessCreateTime = null;
+let processSelectionVersion = 0;
 
 // ========================================
 // Process CPU Timeline：状態管理
 // ========================================
 
-// CPU履歴の最大保存数
-const PROCESS_CPU_HISTORY_LIMIT = 60;
-
 // プロセス全体のCPU使用率履歴
 const processCpuHistory = [];
+const processCpuTimes = [];
 
 // 前回の累積CPU時間（秒）
 let previousProcessCpuTime = null;
@@ -63,6 +64,7 @@ const previousThreadCpuTimes = new Map();
 // スレッド詳細へのアクセスが拒否された
 // プロセスの識別子を保持する
 let threadAccessDeniedIdentity = null;
+let threadAccessDeniedUntil = 0;
 
 // 前回の測定時刻（ミリ秒）
 let previousThreadSampleTime = null;
@@ -91,7 +93,7 @@ const threadCpuHistory = new Map();
 const threadStateHistory = new Map();
 
 // Thread CPU Timelineの測定時刻
-// performance.now()で取得したミリ秒を保存する
+// バックエンドの単調増加時刻（ミリ秒）
 const threadSampleTimes = [];
 
 // スレッドごとの最新CPU使用率
@@ -112,11 +114,14 @@ let threadHistorySamples = 0;
 
 // 履歴は新しい測定値が末尾に入る。
 const cpuHistory = [];
+const systemTimes = [];
+let lastSystemSampleTime = null;
 const memoryHistory = [];
 const coreHistory = [];
 const diskReadHistory = [];
 const diskWriteHistory = [];
 const processMemoryHistory = [];
+const processMemoryTimes = [];
 
 // APIの応答が遅いとき、同じ更新処理を重複実行しない。
 let systemUpdating = false;
@@ -128,6 +133,23 @@ let processesUpdating = false;
 
 // HTML要素を取得。存在しない場合はnullを返す。
 const element = (id) => document.getElementById(id);
+
+// Preserve unavailable data as unavailable, not zero.
+function metricText(value, digits = 1, suffix = "") {
+  return Number.isFinite(value) ? `${value.toFixed(digits)}${suffix}` : "N/A";
+}
+
+async function fetchApi(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
+    const data = response.ok ? await response.json() : null;
+    return { ok: response.ok, status: response.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function setText(id, text) {
   const target = element(id);
@@ -258,29 +280,9 @@ function drawThreadStateTimeline() {
       const age = latestTime - sampleTime;
       const x = left + (1 - age / 120000) * graphWidth;
 
-      // 前回のサンプル位置
-      const previousTime = threadSampleTimes[sampleIndex - 1];
-
-      // 初回は細い矩形で描画
-      let startX = x - 4;
-
-      if (previousTime !== undefined) {
-        const previousAge = latestTime - previousTime;
-        startX = left + (1 - previousAge / 120000) * graphWidth;
-      }
-
-      // 表示範囲に収める
-      const clippedStart = Math.max(left, startX);
-      const clippedEnd = Math.min(left + graphWidth, x);
-
-      // 今回観測した状態の色
-      ctx.fillStyle = stateColors[state] ?? "#64748b";
-
-      // 帯状に描画
-      if (clippedEnd > clippedStart) {
-        ctx.fillRect(clippedStart, y, clippedEnd - clippedStart, 18);
-      } else if (x >= left && x <= left + graphWidth) {
-        // 初回サンプル
+      // A sampled state is a point observation, not a state-duration trace.
+      if (x >= left && x <= left + graphWidth) {
+        ctx.fillStyle = stateColors[state] ?? "#64748b";
         ctx.fillRect(x - 2, y, 4, 18);
       }
     });
@@ -302,7 +304,7 @@ function mibToGib(mib) {
 
 function setWidth(id, percent) {
   const target = element(id);
-  if (target) target.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  if (target) target.style.width = Number.isFinite(percent) ? `${Math.max(0, Math.min(100, percent))}%` : "0%";
 }
 
 function appendHistory(history, value) {
@@ -368,6 +370,7 @@ function drawHistoryChart(
     unit = "",
     left = 55,
     timestamps = null, // 実際の測定時刻（ms）
+    windowMs = 120_000,
   } = {},
 ) {
   const surface = prepareCanvas(id);
@@ -440,8 +443,7 @@ function drawHistoryChart(
         // 最新の測定時刻を右端にする
         const latestTime = timestamps[timestamps.length - 1];
 
-        // 横軸は直近120秒
-        const windowMs = 120_000;
+        // 横軸は指定された実時間ウィンドウ
 
         // その測定が何ミリ秒前かを求める
         const ageMs = latestTime - timestamps[index];
@@ -450,7 +452,7 @@ function drawHistoryChart(
         x = left + (1 - ageMs / windowMs) * graphWidth;
 
         // 表示範囲外の古い点は線をつながない
-        if (x < left) {
+        if (!Number.isFinite(x) || x < left || x > left + graphWidth) {
           hasPreviousPoint = false;
           return;
         }
@@ -480,18 +482,14 @@ function drawHistoryChart(
     ctx.font = "11px Arial";
     ctx.textAlign = "center";
 
-    // 120秒前から現在まで30秒刻み
-    const labels = [
-      { seconds: 120, text: "-120s" },
-      { seconds: 90, text: "-90s" },
-      { seconds: 60, text: "-60s" },
-      { seconds: 30, text: "-30s" },
-      { seconds: 0, text: "Now" },
-    ];
+    const labels = [1, 0.75, 0.5, 0.25, 0].map(fraction => ({
+      seconds: windowMs / 1000 * fraction,
+      text: fraction === 0 ? "Now" : `-${windowMs / 1000 * fraction}s`,
+    }));
 
     for (const label of labels) {
       // 左から右への位置を計算
-      const x = left + (1 - label.seconds / 120) * graphWidth;
+      const x = left + (1 - label.seconds / (windowMs / 1000)) * graphWidth;
 
       ctx.fillText(label.text, x, height - 8);
     }
@@ -508,14 +506,14 @@ function drawChart() {
       { history: cpuHistory, color: "#50b5ff" },
       { history: memoryHistory, color: "#a78bfa" },
     ],
-    { maxValue: 100, unit: "%", left: 40 },
+    { maxValue: 100, unit: "%", left: 40, timestamps: systemTimes, windowMs: 60000 },
   );
 }
 
 function drawCoreChart() {
   const coreCount = coreHistory[0]?.length ?? 0;
   const series = Array.from({ length: coreCount }, (_, index) => ({
-    history: coreHistory.map((sample) => sample[index] ?? 0),
+    history: coreHistory.map((sample) => sample[index] ?? null),
     color: CORE_COLORS[index % CORE_COLORS.length],
   }));
   drawHistoryChart("core-history-chart", series, {
@@ -532,7 +530,7 @@ function drawDiskChart() {
       { history: diskReadHistory, color: "#50b5ff" },
       { history: diskWriteHistory, color: "#34d399" },
     ],
-    { unit: "", left: 55 },
+    { unit: "", left: 55, timestamps: systemTimes, windowMs: 60000 },
   );
 }
 
@@ -540,7 +538,7 @@ function drawProcessMemoryChart() {
   drawHistoryChart(
     "process-memory-chart",
     [{ history: processMemoryHistory, color: "#f59e0b" }],
-    { unit: "", left: 55 },
+    { unit: "", left: 55, timestamps: processMemoryTimes },
   );
 }
 
@@ -550,7 +548,7 @@ function drawProcessMemoryChart() {
 
 function recordThreadCpuHistory(samples, sampleTime) {
   // samples: Map<TID, CPU使用率>
-  // sampleTime: performance.now()で取得した測定時刻（ms）
+  // sampleTime: バックエンドの測定時刻（ms）
 
   // 全スレッド共通の測定時刻を記録
   threadSampleTimes.push(sampleTime);
@@ -611,6 +609,40 @@ function recordThreadCpuHistory(samples, sampleTime) {
 // ========================================
 // Thread CPU Timelineの描画
 // ========================================
+
+function recordThreadStateHistory(threads) {
+  // 今回取得できたスレッドID
+  const activeIds = new Set(threads.map((thread) => thread.tid));
+
+  // 終了したスレッドの履歴を削除
+  for (const tid of threadStateHistory.keys()) {
+    if (!activeIds.has(tid)) {
+      threadStateHistory.delete(tid);
+    }
+  }
+
+  // CPU Timelineと同じ時刻履歴の長さ
+  const sampleCount = threadSampleTimes.length;
+
+  for (const thread of threads) {
+    // 新規スレッドの履歴は過去分をnullで埋める
+    if (!threadStateHistory.has(thread.tid)) {
+      threadStateHistory.set(thread.tid, Array(sampleCount - 1).fill(null));
+    }
+
+    const history = threadStateHistory.get(thread.tid);
+
+    // 今回の状態を追加
+    history.push(thread.run_state);
+
+
+
+    // CPU Timelineと同じ長さに保つ
+    while (history.length > sampleCount) {
+      history.shift();
+    }
+  }
+}
 
 function drawThreadCpuTimeline() {
   // CPU使用率の履歴を系列に変換
@@ -704,11 +736,11 @@ function updateCpuCores(cores) {
     bar.className = "core-bar";
     const fill = document.createElement("div");
     fill.className = "core-fill";
-    fill.style.width = `${usage}%`;
+    fill.style.width = Number.isFinite(usage) ? `${Math.max(0, Math.min(100, usage))}%` : "0%";
     bar.appendChild(fill);
 
     const value = document.createElement("span");
-    value.textContent = `${usage.toFixed(1)}%`;
+    value.textContent = metricText(usage, 1, "%");
     row.append(name, bar, value);
     container.appendChild(row);
   });
@@ -741,13 +773,25 @@ async function updateSystem() {
   systemUpdating = true;
 
   try {
-    const response = await fetch("/api/system");
+    const response = await fetchApi("/api/system");
     if (!response.ok) throw new Error(`System API: ${response.status}`);
-    const data = await response.json();
+    const data = response.data;
+    const sampleTime = data.sample_monotonic_ms;
+    if (!Number.isFinite(sampleTime)) throw new Error("Missing sample timestamp");
+    const sampledAt = new Date(data.sampled_at * 1000).toLocaleTimeString();
+    setText("status", `接続中 · 最終測定 ${sampledAt}`);
+    // Polling can read the same cached sample more than once. Do not duplicate it.
+    if (sampleTime === lastSystemSampleTime) return;
+    if (lastSystemSampleTime !== null && sampleTime < lastSystemSampleTime) {
+      [systemTimes, cpuHistory, memoryHistory, coreHistory, diskReadHistory, diskWriteHistory]
+        .forEach(history => history.length = 0);
+    }
+    lastSystemSampleTime = sampleTime;
+    appendHistory(systemTimes, sampleTime);
 
     // CPUとRAM
-    setText("cpu", `${data.cpu.toFixed(1)}%`);
-    setText("memory", `${data.memory.toFixed(1)}%`);
+    setText("cpu", metricText(data.cpu, 1, "%"));
+    setText("memory", metricText(data.memory, 1, "%"));
     setWidth("cpu-bar", data.cpu);
     setWidth("memory-bar", data.memory);
     setText(
@@ -772,8 +816,8 @@ async function updateSystem() {
     setText("swap", `${data.swap_percent.toFixed(1)}%`);
     setWidth("swap-bar", data.swap_percent);
     setText("swap-detail", `${data.swap_used} / ${data.swap_total} GiB`);
-    setText("swap-in", `Swap In: ${data.swap_in_speed.toFixed(2)} MiB/s`);
-    setText("swap-out", `Swap Out: ${data.swap_out_speed.toFixed(2)} MiB/s`);
+    setText("swap-in", `Swap In: ${metricText(data.swap_in_speed, 2, " MiB/s")}`);
+    setText("swap-out", `Swap Out: ${metricText(data.swap_out_speed, 2, " MiB/s")}`);
 
     // macOSのメモリプレッシャー
     const pressure = data.memory_pressure ?? "UNKNOWN";
@@ -791,8 +835,8 @@ async function updateSystem() {
     }
 
     // Disk I/O
-    setText("disk-read", `${data.disk_read_speed.toFixed(2)} MiB/s`);
-    setText("disk-write", `${data.disk_write_speed.toFixed(2)} MiB/s`);
+    setText("disk-read", `${metricText(data.disk_read_speed, 2, " MiB/s")}`);
+    setText("disk-write", `${metricText(data.disk_write_speed, 2, " MiB/s")}`);
     appendHistory(diskReadHistory, data.disk_read_speed);
     appendHistory(diskWriteHistory, data.disk_write_speed);
     drawDiskChart();
@@ -800,13 +844,19 @@ async function updateSystem() {
     // Network I/O（現行コードは数値表示のみ）
     setText(
       "network-download",
-      `${data.network_download_speed.toFixed(2)} MiB/s`,
+      `${metricText(data.network_download_speed, 2, " MiB/s")}`,
     );
-    setText("network-upload", `${data.network_upload_speed.toFixed(2)} MiB/s`);
+    setText("network-upload", `${metricText(data.network_upload_speed, 2, " MiB/s")}`);
 
-    setText("status", "接続中・1秒ごとに更新");
+
   } catch (error) {
-    setText("status", "接続エラー");
+    setText("status", "測定データを取得できません · 表示中の値は古い可能性があります");
+    lastSystemSampleTime = null;
+    [systemTimes, cpuHistory, memoryHistory, coreHistory, diskReadHistory, diskWriteHistory]
+      .forEach(history => history.length = 0);
+    drawChart();
+    drawCoreChart();
+    drawDiskChart();
     console.error("システム情報の取得に失敗:", error);
   } finally {
     systemUpdating = false;
@@ -826,6 +876,8 @@ function selectProcess(process) {
   // 別のプロセスを選んだ場合は履歴を初期化
   if (changed) {
     processMemoryHistory.length = 0;
+    processMemoryTimes.length = 0;
+    processSelectionVersion++;
 
     // 前のプロセスの詳細情報を削除
     clearInspector();
@@ -881,8 +933,8 @@ function renderProcesses(processes) {
     const values = [
       proc.name,
       proc.pid,
-      `${proc.cpu.toFixed(1)}%`,
-      `${proc.memory.toFixed(1)}%`,
+      metricText(proc.cpu, 1, "%"),
+      metricText(proc.memory, 1, "%"),
       proc.rss_mib == null ? "N/A" : proc.rss_mib.toFixed(1),
     ];
 
@@ -903,11 +955,15 @@ async function updateProcesses() {
   processesUpdating = true;
 
   try {
-    const response = await fetch(`/api/processes?sort=${processSort}`);
+    const requestedSort = processSort;
+    const response = await fetchApi(`/api/processes?sort=${requestedSort}`);
     if (!response.ok) throw new Error(`Processes API: ${response.status}`);
-    const processes = await response.json();
-    renderProcesses(processes);
+    if (requestedSort !== processSort) return;
+    renderProcesses(response.data);
+    setText("process-list-status", "");
   } catch (error) {
+    element("process-list")?.replaceChildren();
+    setText("process-list-status", "プロセス一覧を取得できません");
     console.error("プロセス取得失敗:", error);
   } finally {
     processesUpdating = false;
@@ -931,6 +987,7 @@ function redrawAllCharts() {
   drawDiskChart();
   drawProcessMemoryChart();
   drawThreadCpuTimeline();
+  drawThreadStateTimeline();
   drawProcessCpuTimeline();
 }
 
@@ -978,22 +1035,26 @@ async function updateSelectedProcess() {
   // 通信開始時の監視対象を記憶する
   const pid = selectedProcessPid;
   const createTime = selectedProcessCreateTime;
+  const version = processSelectionVersion;
 
   try {
     // Process Inspector APIから詳細情報を取得
-    const response = await fetch(`/api/processes/${pid}/inspect`);
+    const response = await fetchApi(`/api/processes/${pid}/inspect`);
 
     // プロセス終了やアクセス拒否を検出
     // プロセスが終了していた場合
-    if (response.status === 404) {
+    if (response.status === 404 || response.status === 409) {
       // 通信中に別のプロセスが選択されていないか確認
       if (
         selectedProcessPid === pid &&
-        selectedProcessCreateTime === createTime
+        selectedProcessCreateTime === createTime && processSelectionVersion === version
       ) {
         setText("process-memory-label", "監視対象のプロセスが終了しました");
 
         // 終了したプロセスの情報を初期化
+        processMemoryHistory.length = 0;
+        processMemoryTimes.length = 0;
+        drawProcessMemoryChart();
         clearInspector();
         clearThreadInspector();
         resetProcessCpuHistory();
@@ -1001,6 +1062,7 @@ async function updateSelectedProcess() {
         setText("selected-process-name", "No process selected");
         setText("selected-process-pid", "Process ended");
 
+        processSelectionVersion++;
         selectedProcessPid = null;
         selectedProcessCreateTime = null;
         selectedProcessName = null;
@@ -1015,32 +1077,24 @@ async function updateSelectedProcess() {
     }
 
     // JSONをJavaScriptのオブジェクトへ変換
-    const process = await response.json();
+    const process = response.data;
 
     // 通信中に別のプロセスが選択されていたら無視する
     if (
       selectedProcessPid !== pid ||
-      selectedProcessCreateTime !== createTime
+      selectedProcessCreateTime !== createTime || processSelectionVersion !== version
     ) {
       return;
     }
-
-    // ========================================
-    // デバッグ：プロセス作成時刻を比較
-    // ========================================
-
-    console.log("Process identity check", {
-      pid: pid,
-      selectedCreateTime: createTime,
-      inspectorCreateTime: process.create_time,
-      difference: process.create_time - createTime,
-    });
 
     // PIDが再利用されていないか確認
     if (process.create_time !== createTime) {
       setText("process-memory-label", "監視対象のプロセスが終了しました");
 
       // PID再利用時は古い履歴を破棄する
+      processMemoryHistory.length = 0;
+      processMemoryTimes.length = 0;
+      drawProcessMemoryChart();
       clearInspector();
       clearThreadInspector();
       resetProcessCpuHistory();
@@ -1048,6 +1102,7 @@ async function updateSelectedProcess() {
       setText("selected-process-name", "No process selected");
       setText("selected-process-pid", "Process ended");
 
+      processSelectionVersion++;
       selectedProcessPid = null;
       selectedProcessCreateTime = null;
       selectedProcessName = null;
@@ -1056,6 +1111,7 @@ async function updateSelectedProcess() {
     }
 
     // PIDと作成時刻の検証が済んだプロセスを記録
+    if (!Number.isFinite(process.sample_monotonic_ms)) throw new Error("Missing sample timestamp");
     recordProcessCpuSample(process);
 
     // ========================================
@@ -1084,7 +1140,9 @@ async function updateSelectedProcess() {
     );
 
     // 新しいRSS値を履歴に追加
+    setText("process-memory-label", `${process.name} - RSS Memory`);
     appendHistory(processMemoryHistory, process.rss_mib);
+    appendHistory(processMemoryTimes, process.sample_monotonic_ms);
 
     // グラフを再描画
     drawProcessMemoryChart();
@@ -1092,10 +1150,15 @@ async function updateSelectedProcess() {
     // 監視対象が変わっていない場合だけエラーを表示
     if (
       selectedProcessPid === pid &&
-      selectedProcessCreateTime === createTime
+      selectedProcessCreateTime === createTime && processSelectionVersion === version
     ) {
       // 取得失敗時は古い数値を表示しない
       clearInspector();
+      resetProcessCpuHistory();
+      processMemoryHistory.length = 0;
+      processMemoryTimes.length = 0;
+      drawProcessMemoryChart();
+      setText("process-cpu-status", "Process CPU data unavailable");
       setText(
         "process-memory-label",
         `プロセス情報を取得できません: ${error.message}`,
@@ -1129,13 +1192,12 @@ async function updateThreads() {
     // PIDと作成時刻でプロセスを識別
     const threadIdentity = `${pid}:${createTime}`;
 
-    // 以前403が返ったプロセスなら再取得しない
-    // if (threadAccessDeniedIdentity === threadIdentity) {
-    //   return;
-    // }
+    // Retry permission-limited processes only after a cooldown.
+    if (threadAccessDeniedIdentity === threadIdentity &&
+        performance.now() < threadAccessDeniedUntil) return;
 
     // 指定したプロセスのスレッド一覧を取得
-    const response = await fetch(`/api/processes/${pid}/threads`);
+    const response = await fetchApi(`/api/processes/${pid}/threads`);
 
     // 403の場合は同じプロセスへの再リクエストを停止
     if (response.status === 403) {
@@ -1148,18 +1210,14 @@ async function updateThreads() {
         return;
       }
 
-      // アクセス拒否されたプロセスを記録
-      // threadAccessDeniedIdentity = threadIdentity;
-
-      // 古いスレッド情報を消去
-      previousThreadCpuTimes.clear();
-      previousThreadSampleTime = null;
-      element("thread-list")?.replaceChildren();
+      clearThreadInspector();
+      threadAccessDeniedIdentity = threadIdentity;
+      threadAccessDeniedUntil = performance.now() + THREAD_DENIED_RETRY_MS;
 
       // 画面にアクセス制限を表示
       setText(
         "thread-inspector-status",
-        "Thread details unavailable (macOS access restriction)",
+        "Thread access denied · retry in 30s",
       );
 
       setText(
@@ -1175,7 +1233,7 @@ async function updateThreads() {
       throw new Error(`HTTP ${response.status}`);
     }
 
-    const data = await response.json();
+    const data = response.data;
 
     // 通信中に別のプロセスが選択された場合は破棄
     if (
@@ -1193,9 +1251,10 @@ async function updateThreads() {
       return;
     }
 
-    // 今回の測定時刻を取得
-    // performance.now()は経過時間の測定に適した時計
-    const now = performance.now();
+    threadAccessDeniedIdentity = null;
+    // Server-side monotonic timestamp avoids browser/network latency in elapsed time.
+    const now = data.sample_monotonic_ms;
+    if (!Number.isFinite(now)) throw new Error("Missing sample timestamp");
 
     // 前回からの経過時間（秒）
     const elapsed =
@@ -1315,50 +1374,6 @@ async function updateThreads() {
     // State Timelineを再描画
     drawThreadStateTimeline();
 
-    /* ========================================
-   スレッド状態の履歴を記録する
-   ======================================== */
-
-    function recordThreadStateHistory(threads) {
-      // 今回取得できたスレッドID
-      const activeIds = new Set(threads.map((thread) => thread.tid));
-
-      // 終了したスレッドの履歴を削除
-      for (const tid of threadStateHistory.keys()) {
-        if (!activeIds.has(tid)) {
-          threadStateHistory.delete(tid);
-        }
-      }
-
-      // CPU Timelineと同じ時刻履歴の長さ
-      const sampleCount = threadSampleTimes.length;
-
-      for (const thread of threads) {
-        // 新規スレッドの履歴は過去分をnullで埋める
-        if (!threadStateHistory.has(thread.tid)) {
-          threadStateHistory.set(thread.tid, Array(sampleCount - 1).fill(null));
-        }
-
-        const history = threadStateHistory.get(thread.tid);
-
-        // 今回の状態を追加
-        history.push(thread.run_state);
-
-        console.log(
-          "Thread State:",
-          thread.tid,
-          thread.run_state,
-          "History:",
-          history.length,
-        );
-
-        // CPU Timelineと同じ長さに保つ
-        while (history.length > sampleCount) {
-          history.shift();
-        }
-      }
-    }
-
     // Timelineの状態表示
     setText(
       "thread-timeline-status",
@@ -1370,7 +1385,8 @@ async function updateThreads() {
 
     setText(
       "thread-inspector-status",
-      `${data.name} · PID ${pid} · ${data.thread_count} threads`,
+      `${data.name} · PID ${pid} · ${data.thread_count}/${data.enumerated_thread_count} threads` +
+        (data.possibly_truncated ? " · enumeration limit reached" : ""),
     );
   } catch (error) {
     // 選択対象が変わっていない場合だけエラー表示
@@ -1379,9 +1395,9 @@ async function updateThreads() {
       selectedProcessCreateTime === createTime &&
       threadSelectionVersion === version
     ) {
-      // 通信失敗後は差分計算をやり直す
-      previousThreadCpuTimes.clear();
-      previousThreadSampleTime = null;
+      // Do not present stale measurements as current after a failed request.
+      clearThreadInspector();
+      setText("thread-timeline-status", "Thread data unavailable");
 
       setText(
         "thread-inspector-status",
@@ -1416,6 +1432,7 @@ function getThreadStateLabel(runState) {
 function resetProcessCpuHistory() {
   // 保存済みのCPU履歴を削除
   processCpuHistory.length = 0;
+  processCpuTimes.length = 0;
 
   // 前回の測定値を破棄
   previousProcessCpuTime = null;
@@ -1460,7 +1477,7 @@ function recordProcessCpuSample(process) {
   const totalCpuTime = userTime + systemTime;
 
   // 単調増加する時計で測定時刻を取得
-  const now = performance.now();
+  const now = process.sample_monotonic_ms;
 
   // 初回は比較対象がないため記録しない
   if (previousProcessCpuTime !== null && previousProcessCpuTimestamp !== null) {
@@ -1475,12 +1492,8 @@ function recordProcessCpuSample(process) {
       const cpuPercent = (deltaCpu / elapsed) * 100;
 
       // 最新の使用率を履歴へ追加
-      processCpuHistory.push(cpuPercent);
-
-      // 最大60サンプルを維持
-      if (processCpuHistory.length > PROCESS_CPU_HISTORY_LIMIT) {
-        processCpuHistory.shift();
-      }
+      appendHistory(processCpuHistory, cpuPercent);
+      appendHistory(processCpuTimes, now);
 
       // 状態表示を更新
       const status = document.getElementById("process-cpu-status");
@@ -1506,104 +1519,8 @@ function recordProcessCpuSample(process) {
 // ========================================
 
 function drawProcessCpuTimeline() {
-  const canvas = document.getElementById("process-cpu-chart");
-
-  if (!canvas) return;
-
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-
-  // Retinaディスプレイの解像度に対応
-  const ratio = window.devicePixelRatio || 1;
-
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-
-  if (width <= 0 || height <= 0) return;
-
-  canvas.width = Math.round(width * ratio);
-  canvas.height = Math.round(height * ratio);
-
-  // CSSピクセル単位で描画できるようにする
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-
-  // 既存の描画内容を消去
-  ctx.clearRect(0, 0, width, height);
-
-  // グラフの余白
-  const left = 48;
-  const right = 16;
-  const top = 16;
-  const bottom = 30;
-
-  const graphWidth = width - left - right;
-  const graphHeight = height - top - bottom;
-
-  if (graphWidth <= 0 || graphHeight <= 0) return;
-
-  // CPU使用率は100%を超える場合がある
-  // 最大値に応じて縦軸を自動調整する
-  const maxCpu = Math.max(100, ...processCpuHistory);
-
-  const scaleMax = Math.ceil(maxCpu / 50) * 50;
-
-  // 横方向の補助線と目盛り
-  ctx.font = "11px sans-serif";
-  ctx.textAlign = "right";
-
-  for (let i = 0; i <= 4; i++) {
-    const value = (scaleMax / 4) * i;
-
-    const y = top + graphHeight * (1 - i / 4);
-
-    ctx.beginPath();
-    ctx.strokeStyle = "rgba(150,150,150,0.20)";
-    ctx.lineWidth = 1;
-    ctx.moveTo(left, y);
-    ctx.lineTo(width - right, y);
-    ctx.stroke();
-
-    ctx.fillStyle = "#888";
-    ctx.fillText(`${value.toFixed(0)}%`, left - 8, y + 4);
-  }
-
-  // データがない場合はここで終了
-  if (processCpuHistory.length === 0) return;
-
-  // CPU履歴の折れ線を描画
-  ctx.beginPath();
-  ctx.strokeStyle = "#38bdf8";
-  ctx.lineWidth = 2;
-  ctx.lineJoin = "round";
-
-  processCpuHistory.forEach((cpu, index) => {
-    // 最大60サンプル分の横軸に配置
-    const x = left + (index / (PROCESS_CPU_HISTORY_LIMIT - 1)) * graphWidth;
-
-    const y = top + graphHeight * (1 - cpu / scaleMax);
-
-    if (index === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
-  });
-
-  ctx.stroke();
-}
-
-// ========================================
-// macOSのスレッド状態を表示用文字列に変換
-// ========================================
-function getThreadStateLabel(runState) {
-  const states = {
-    1: "Runnable",
-    2: "Stopped",
-    3: "Waiting",
-    4: "Uninterruptible",
-    5: "Halted",
-  };
-
-  // 未知の値が返された場合も表示できるようにする
-  return states[runState] ?? `Unknown (${runState})`;
+  const scaleMax = Math.ceil(Math.max(100, ...processCpuHistory) / 50) * 50;
+  drawHistoryChart("process-cpu-chart",
+    [{ history: processCpuHistory, color: "#38bdf8" }],
+    { maxValue: scaleMax, unit: "%", timestamps: processCpuTimes });
 }

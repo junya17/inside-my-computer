@@ -625,7 +625,17 @@ No actual Ollama model inference is required for automated tests.
 
 The response is bounded and validated against a structured schema
 (https://docs.ollama.com/capabilities/structured-outputs), including
-relative evidence references. Only low/medium-confidence hypotheses
+relative evidence references. The UI displays the original aggregate rows separately
+from AI-generated hypotheses, with missing values distinct from zero. Duplicate
+categories/checks are collapsed without merging unrelated evidence references.
+A conservative category gate checks cited buckets: FD/RSS growth markers,
+RAM rise of at least 5 percentage points, CPU at least 80% or a rise of 20
+percentage points, observed network activity or process changes as applicable.
+These are eligibility checks, not anomaly thresholds or causal validation.
+Unsupported categories are shown as insufficient evidence; lifecycle changes
+may be normal starts/exits. The model's free-text summary and supported
+explanations remain unverified; confidence labels are not calibrated.
+Only low/medium-confidence hypotheses
 and fixed read-only UI checks are accepted. Free-text explanations are
 untrusted, rendered as text, never executed and never used as commands.
 A model may hallucinate or give invalid JSON; errors are explicit. Use

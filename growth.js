@@ -9,6 +9,8 @@ let growthLive = false;
 let growthBusy = false;
 let growthRequest = 0;
 let growthCurrent = null;
+let growthTimelineEvents = [];
+let growthTimelineActive = {rss:false,fd:false};
 
 function growthInteger(value) {
   return Number.isSafeInteger(value) && value >= 0;
@@ -60,6 +62,16 @@ function recordGrowth(d) {
     fd: d.fd_status === "ok" ? {time:d.fd_monotonic_ms,value:d.fd_count} : null
   } : {rss:null,fd:null});
   growthHistory = growthHistory.slice(-GROWTH_HISTORY_LIMIT);
+  for (const kind of ["rss","fd"]) {
+    const analysis = evaluateGrowth(growthHistory,kind);
+    const candidate = analysis.state === "candidate";
+    if (d && candidate && !growthTimelineActive[kind]) {
+      growthTimelineEvents.push({kind,pid:d.pid,created:d.create_time,wall:d.sampled_at,
+        delta:analysis.delta,span:analysis.span});
+    }
+    growthTimelineActive[kind] = candidate;
+  }
+  growthTimelineEvents = growthTimelineEvents.slice(-GROWTH_HISTORY_LIMIT);
 }
 
 function growthValue(kind, value) {
@@ -117,7 +129,12 @@ function stopGrowth({clear=false,status="観測停止"}={}) {
   growthLive = false;
   growthBusy = false;
   growthCurrent = null;
-  if (clear) growthHistory = [];
+  if (clear) {
+    growthHistory = [];
+    growthTimelineEvents = [];
+    growthTimelineActive = {rss:false,fd:false};
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("imc-timeline-reset"));
+  }
   else if (growthHistory.length && (growthHistory.at(-1).rss || growthHistory.at(-1).fd)) recordGrowth(null);
   setText("growth-status", selectedLabel(selectionSnapshot()) + " · " + status);
   renderGrowth();

@@ -537,6 +537,47 @@
         <p class="description">5秒間隔、初回は基準値。通常のプロセス起動・名称変更・親変更・通信も検出し得ます。通信は選択PIDのみ。非ループバックのTCP待受は外部から接続可能であることを証明しません。グローバルIPとの通信方向・内容・危険性は判定しません。欠測・部分取得・15秒超の間隔で比較をリセット。最大200件、ブラウザ内メモリのみ。遮断・終了・外部照会は行いません。</p>
       </section>
 
+      <section class="card history analysis-panel" id="event-timeline">
+        <h2>Event Timeline</h2>
+        <p class="description">保存済みのシステム集計と、一時的な観測イベントを共通の時刻で比較します。</p>
+        <div class="analysis-controls">
+          <label>表示期間<select id="timeline-range"><option value="300">5分</option><option value="900" selected>15分</option><option value="3600">1時間</option><option value="86400">24時間</option></select></label>
+          <label>終了時刻（空欄：現在）<input id="timeline-end" type="datetime-local"></label>
+          <button id="timeline-refresh" class="recorded-button" type="button">時間軸を取得</button>
+        </div>
+        <p id="timeline-status" class="description" role="status">時間軸を取得してください</p>
+        <div class="timeline-legends">
+          <span><i style="background:#50b5ff"></i> CPU</span>
+          <span><i style="background:#a78bfa"></i> RAM</span>
+          <span><i style="background:#34d399"></i> Network RX</span>
+          <span><i style="background:#fb7185"></i> Network TX</span>
+          <span>● Process / Security / Growth</span>
+        </div>
+        <canvas id="timeline-chart" role="img" aria-label="CPU、RAM、通信速度とプロセス・セキュリティ・リソース増加の共通時間軸"></canvas>
+        <div class="analysis-controls timeline-replay">
+          <button id="timeline-play" class="recorded-button" type="button" disabled>▶ 再生</button>
+          <input id="timeline-slider" aria-label="表示時刻" type="range" min="0" max="0" value="0" disabled>
+        </div>
+        <p id="timeline-time" role="status">—</p>
+        <div class="recorded-metrics analysis-overview">
+          <div><span>CPU / RAM (区間平均)</span><strong id="timeline-usage">—</strong></div>
+          <div><span>Disk R/W (MiB/s)</span><strong id="timeline-disk">—</strong></div>
+          <div><span>Network RX/TX (MiB/s)</span><strong id="timeline-network">—</strong></div>
+          <div><span>保存サンプル / 観測イベント</span><strong id="timeline-count">—</strong></div>
+        </div>
+        <h3>選択区間・履歴のイベント</h3>
+        <div class="analysis-controls">
+          <label>表示対象<select id="timeline-filter"><option value="all">表示期間すべて</option><option value="bucket">選択区間のみ</option><option value="process">Process</option><option value="security">Security</option><option value="growth">Growth</option></select></label>
+          <button id="timeline-prev" class="recorded-button" type="button" disabled>← 前へ</button>
+          <span id="timeline-event-count" class="description">0 件</span>
+          <button id="timeline-next" class="recorded-button" type="button" disabled>次へ →</button>
+        </div>
+        <div class="table-wrapper analysis-table">
+          <table><thead><tr><th>観測時刻</th><th>種類 / 保存元</th><th>PID</th><th>観測根拠</th><th>移動</th></tr></thead><tbody id="timeline-event-table"></tbody></table>
+        </div>
+        <p class="description">システム履歴はSQLiteの区間平均。Processはサーバーメモリのライフサイクル観測、Security・Growthはブラウザ内の一時履歴です。欠測は空白。イベントがない区間も未観測の可能性があります。時刻は観測時刻（壁時計）であり、正確な発生・開始時刻や因果関係を保証しません。再生は1区間0.4秒の表示で実時間ではありません。</p>
+      </section>
+
       <section class="card" id="process-tree">
         <h2>Process Tree &amp; Lifecycle</h2>
         <p id="tree-status" class="description" role="status">初回サンプルを取得中…</p>
@@ -693,5 +734,6 @@
     <script src="/growth.js"></script>
     <script src="/security_review.js"></script>
     <script src="/process_tree.js"></script>
+    <script src="/timeline.js"></script>
   </body>
 </html>

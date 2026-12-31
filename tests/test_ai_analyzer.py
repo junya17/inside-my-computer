@@ -60,6 +60,56 @@ class AnalyzerTests(unittest.TestCase):
         self.assertNotIn("tools",sent)
         self.assertEqual(json.loads(sent["messages"][1]["content"]),evidence())
 
+    def test_duplicate_hypotheses_and_checks_are_consolidated(self):
+        payload=request()
+        payload["evidence"]["buckets"][0]["fd_growth"]=1
+        parsed=ai.AnalysisRequest.model_validate_json(json.dumps(payload))
+        model=response()
+        model["hypotheses"]=[
+            {"category":"fd_growth","confidence":"medium","evidence_offsets":[0],"reason":"FDの候補"},
+            {"category":"fd_growth","confidence":"low","evidence_offsets":[0],"reason":"別の表現"},
+            {"category":"cpu_workload","confidence":"medium","evidence_offsets":[0],"reason":"根拠のないCPU負荷"},
+        ]
+        model["checks"]=["collect_more","collect_more","inspect_fd"]
+        model["limitations"]=["不確実","不確実"]
+        complete=subprocess.CompletedProcess([],0,json.dumps(model),"")
+        with patch.object(ai.subprocess,"run",return_value=complete):
+            result=ai.run_local_model(parsed)["result"]
+        self.assertEqual([h["category"] for h in result["hypotheses"]],
+                         ["fd_growth","insufficient_evidence"])
+        self.assertEqual(result["hypotheses"][0]["reason"],"FDの候補")
+        self.assertEqual(result["hypotheses"][1]["confidence"],"low")
+        self.assertNotIn("根拠のないCPU負荷",json.dumps(result,ensure_ascii=False))
+        self.assertEqual(result["checks"],["inspect_fd","collect_more"])
+        self.assertEqual(result["limitations"],["不確実"])
+
+    def test_normal_lifecycle_and_uncited_growth_do_not_support_causal_claim(self):
+        data=evidence()
+        data["buckets"][0]["disappeared"]=2
+        data["buckets"].append({**data["buckets"][0],"offset":1,"fd_growth":1})
+        obs=ai.Evidence.model_validate_json(json.dumps(data))
+        model=response()
+        model["hypotheses"]=[
+            {"category":"process_changes","confidence":"medium","evidence_offsets":[0],"reason":"クラッシュ確定"},
+            {"category":"fd_growth","confidence":"medium","evidence_offsets":[0],"reason":"FDリーク確定"},
+            {"category":"insufficient_evidence","confidence":"medium","evidence_offsets":[1],"reason":"不明"},
+        ]
+        result=ai.qualify_result(ai.AnalysisResult.model_validate_json(json.dumps(model)),obs)
+        self.assertEqual([h.category for h in result.hypotheses],["process_changes","insufficient_evidence"])
+        self.assertTrue(all(h.confidence=="low" for h in result.hypotheses))
+        self.assertIn("通常の起動・終了",result.hypotheses[0].reason)
+        self.assertEqual(result.hypotheses[1].evidence_offsets,[0])
+        self.assertEqual(result.checks[0],"inspect_fd")
+
+    def test_rising_system_metrics_are_observation_not_proof(self):
+        data=evidence()
+        data["buckets"].append({**data["buckets"][0],"offset":1,"cpu":35,"ram":66})
+        obs=ai.Evidence.model_validate_json(json.dumps(data))
+        self.assertTrue(ai._supported("cpu_workload",obs.buckets))
+        self.assertTrue(ai._supported("memory_growth",obs.buckets))
+        self.assertFalse(ai._supported("fd_growth",obs.buckets))
+        self.assertFalse(ai._supported("network_activity",obs.buckets))
+
     def test_bad_response_reference_and_timeout_release_slot(self):
         payload=ai.AnalysisRequest.model_validate_json(json.dumps(request()))
         wrong=response();wrong["hypotheses"][0]["evidence_offsets"]=[1]

@@ -49,7 +49,7 @@ function clearAi(status="分析待ち"){
   const result=element("ai-result");if(result)result.hidden=true;
   setText("ai-evidence","先にEvent Timelineの選択区間を確認してください。");
   setText("ai-summary","");
-  for(const id of ["ai-hypotheses","ai-checks","ai-limitations"])element(id)?.replaceChildren();
+  for(const id of ["ai-observations","ai-hypotheses","ai-checks","ai-limitations"])element(id)?.replaceChildren();
   setText("ai-status",status);aiButtons();
 }
 
@@ -64,17 +64,37 @@ function previewAi(){
   aiButtons();
 }
 
+// Facts come from the already-consented buckets, never from model-generated text.
+function aiObservationRows(evidence){
+  const metric=(v,suffix)=>Number.isFinite(v)?v.toFixed(1)+suffix:"未取得";
+  const count=v=>v==null?"未取得":String(v);
+  return evidence.buckets.map(b=>{
+    const label=b.offset===0?"選択区間":(b.offset>0?"+":"")+b.offset+" 区間";
+    return label+" ("+b.seconds+"秒・"+b.samples+"サンプル) · CPU "+metric(b.cpu,"%")+
+      " / RAM "+metric(b.ram,"%")+" · Disk R/W "+metric(b.disk_read,"")+"/"+metric(b.disk_write,"")+
+      " · Network Rx/Tx "+metric(b.network_rx,"")+"/"+metric(b.network_tx,"")+" MiB/s · 出現/消失 "+
+      count(b.appeared)+"/"+count(b.disappeared)+" · RSS/FD増加候補 "+b.rss_growth+"/"+b.fd_growth;
+  });
+}
+
 function renderAiResult(data){
   // Model strings are untrusted text, not HTML or commands.
   const wrapper=element("ai-result");
   const result=data.result;
+  const observations=element("ai-observations");
+  if(observations){
+    observations.replaceChildren();
+    for(const text of aiObservationRows(data.evidence)){
+      const li=document.createElement("li");li.textContent=text;observations.appendChild(li);
+    }
+  }
   setText("ai-summary",result.summary);
   const hypotheses=element("ai-hypotheses");
   if(hypotheses){
     hypotheses.replaceChildren();
     for(const h of result.hypotheses){
       const box=document.createElement("div");box.className="ai-hypothesis";
-      const heading=document.createElement("strong");heading.textContent=(AI_CATEGORIES[h.category]??"仮説")+" · 信頼度 "+(h.confidence==="medium"?"中":"低");
+      const heading=document.createElement("strong");heading.textContent=(AI_CATEGORIES[h.category]??"仮説")+" · 信頼度（未校正） "+(h.confidence==="medium"?"中":"低");
       const reason=document.createElement("p");reason.textContent=h.reason;
       const evidence=document.createElement("p");evidence.className="description";evidence.textContent="参照区間（選択区間=0）: "+h.evidence_offsets.join(", ");
       box.append(heading,reason,evidence);hypotheses.appendChild(box);
@@ -83,7 +103,7 @@ function renderAiResult(data){
   const checks=element("ai-checks");
   if(checks){
     checks.replaceChildren();
-    for(const check of result.checks){
+    for(const check of new Set(result.checks)){
       if(!Object.hasOwn(AI_CHECKS,check))continue;
       const [label,href]=AI_CHECKS[check],li=document.createElement("li"),a=document.createElement("a");
       a.href=href;a.textContent=label;li.appendChild(a);checks.appendChild(li);
@@ -92,7 +112,7 @@ function renderAiResult(data){
   const limitations=element("ai-limitations");
   if(limitations){
     limitations.replaceChildren();
-    for(const text of result.limitations){const li=document.createElement("li");li.textContent=text;limitations.appendChild(li);}
+    for(const text of new Set(result.limitations)){const li=document.createElement("li");li.textContent=text;limitations.appendChild(li);}
   }
   if(wrapper)wrapper.hidden=false;
 }

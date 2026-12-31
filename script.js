@@ -316,22 +316,15 @@ function appendHistory(history, value) {
 function prepareCanvas(id) {
   const canvas = document.getElementById(id);
   if (!canvas) return null;
-  // 親要素の幅を基準にする
-  // Canvas自身の異常な幅を参照しない
-  const parent = canvas.parentElement;
+  // CSSの幅100%は親のコンテンツ領域（paddingを除く）に収まる。
+  // 先に表示サイズを設定し、実際のCanvasのCSSピクセル数を測る。
+  // 内部解像度を変更しても表示幅・高さが変化しない。
+  canvas.style.width = "100%";
+  canvas.style.height = "300px";
 
-  if (!parent) return null;
-
-  const width = Math.min(parent.clientWidth, 1000);
-
-  // CSS上の高さ
-  const height = 300;
-
-  if (width <= 0) return null;
-
-  // 表示サイズを明示的に固定
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (width <= 0 || height <= 0) return null;
 
   // Retinaディスプレイ対応
   const dpr = window.devicePixelRatio || 1;
@@ -393,6 +386,8 @@ function drawHistoryChart(
   ctx.strokeStyle = "#374151";
   ctx.fillStyle = "#9da8b8";
   ctx.font = "12px Arial";
+  // 前回の横軸描画で設定された中央揃えを持ち越さない。
+  ctx.textAlign = "left";
   ctx.lineWidth = 1;
 
   for (let i = 0; i <= 4; i++) {
@@ -491,8 +486,11 @@ function drawHistoryChart(
       // 左から右への位置を計算
       const x = left + (1 - label.seconds / (windowMs / 1000)) * graphWidth;
 
+      // 右端の目盛りは右揃えにしてCanvas内に収める。
+      ctx.textAlign = label.seconds === 0 ? "right" : "center";
       ctx.fillText(label.text, x, height - 8);
     }
+    ctx.textAlign = "left";
   }
 }
 // ========================================

@@ -6,9 +6,10 @@ const path = require("node:path");
 
 const source = fs.readFileSync(path.join(__dirname, "../script.js"), "utf8");
 
-function environment(fetch = async () => { throw new Error("Unexpected fetch"); }) {
+function environment(fetch = async () => { throw new Error("Unexpected fetch"); }, canvas = null) {
   const context = vm.createContext({
-    document: { readyState: "loading", addEventListener() {}, getElementById() { return null; } },
+    document: { readyState: "loading", addEventListener() {}, getElementById() { return canvas; } },
+    window: { devicePixelRatio: 2 },
     console, fetch, AbortController, setTimeout, clearTimeout, performance,
   });
   vm.runInContext(source, context);
@@ -76,4 +77,33 @@ test("fetch has no-store and abort controller", async () => {
   await run("fetchApi('/api/system')");
   assert.equal(options.cache, "no-store");
   assert.ok(options.signal instanceof AbortSignal);
+});
+
+test("history canvases fit the content width and preserve axes on repeated draws", () => {
+  const labels = [];
+  const ctx = {
+    textAlign: "center",
+    setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
+    stroke() {}, setLineDash() {},
+    fillText(text, x, y) { labels.push({text, x, y, align: this.textAlign}); },
+  };
+  const canvas = {
+    parentElement: { clientWidth: 900 }, style: {}, clientWidth: 852,
+    clientHeight: 300, width: 300, height: 150, getContext() { return ctx; },
+  };
+  const run = environment(undefined, canvas);
+  const draw = () => run('drawHistoryChart("history-chart", [{history:[10,20],color:"blue"}], {maxValue:100,unit:"%",left:40,timestamps:[0,1000]})');
+  draw();
+  draw();
+  assert.equal(canvas.style.width, "100%");
+  assert.equal(canvas.width, 1704);
+  assert.equal(canvas.height, 600);
+  assert.equal(labels.filter(label => label.text === "100%").length, 2);
+  assert.ok(labels.filter(label => label.text.endsWith("%")).every(label => label.align === "left" && label.x === 3));
+  assert.ok(labels.filter(label => label.text === "Now").every(label => label.align === "right" && label.x === 837));
+  canvas.clientWidth = 272;
+  draw();
+  assert.equal(canvas.width, 544);
+  assert.equal(labels.at(-1).x, 257);
+  assert.equal(ctx.textAlign, "left");
 });

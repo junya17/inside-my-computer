@@ -90,6 +90,12 @@ h1 {
   margin-top: 20px;
 }
 
+/* Keep all chart surfaces inside the content box, even if an old script sets a pixel width. */
+canvas {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 /* CPU・RAMの履歴 */
 #history-chart {
   display: block;
@@ -633,6 +639,7 @@ button.graph-node:hover { background: #2d4057; border-color: #80a5d5; }
 .growth-result { margin-top:20px; padding-top:12px; border-top:1px solid #354255; }
 .growth-result .growth-candidate { color:#fbbf24; font-weight:600; }
 .growth-result .growth-neutral { color:#9fb3c5; }
+.growth-bars { align-items:flex-end; }
 .growth-bars span { flex:1 1 0; min-width:0; background:#60a5fa; border-radius:2px 2px 0 0; }
 #growth-fd-bars span { background:#34d399; }
 .growth-bars span.missing { background:#64748b; }
@@ -651,3 +658,7 @@ button.graph-node:hover { background: #2d4057; border-color: #80a5d5; }
 .ai-consent { display:flex; gap:8px; align-items:flex-start; margin:12px 0; font-size:14px; }
 .ai-hypothesis { padding:12px; border:1px solid #354255; border-radius:6px; margin:8px 0; overflow-wrap:anywhere; }
 .ai-hypothesis p { white-space:pre-wrap; }
+
+#ai-checks a { color:#7bc5ff; }
+#ai-checks a:focus-visible { outline:2px solid #50b5ff; outline-offset:2px; }
+#ai-observations { line-height:1.7; padding-left:22px; color:#c2cbd9; overflow-wrap:anywhere; }

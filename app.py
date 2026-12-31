@@ -84,8 +84,8 @@ async def private_api(request, call_next):
     else:
         response = await call_next(request)
     # Also cover rejected API requests. Do not opt in to CORS.
-    if is_api or request.url.path in {"/", "/openapi.json"}:
-        response.headers["Cache-Control"] = "no-store"
+    # This local dashboard is updated in place; never reuse stale JS/CSS or telemetry.
+    response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = CSP
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"

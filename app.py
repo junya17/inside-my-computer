@@ -15,6 +15,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sampler import Sampler, SnapshotUnavailable
 from history import HistoryConfig, HistoryRecorder, HistoryUnavailable, MAX_RANGE_SECONDS, MAX_POINTS
 from analysis_api import router as analysis_router
+from ai_analyzer import router as ai_router
 from process_tree import ProcessTracker, TREE_INTERVAL
 
 
@@ -55,11 +56,12 @@ async def lifespan(app):
         finally:
             history.stop()
 
-app = FastAPI(title="Inside My Computer", version="0.10.0", lifespan=lifespan)
+app = FastAPI(title="Inside My Computer", version="0.11.0", lifespan=lifespan)
 # Restrict the Host header to prevent DNS-rebinding access to local telemetry.
 # The default launcher also binds strictly to IPv4 loopback.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 app.include_router(analysis_router)
+app.include_router(ai_router)
 
 @app.middleware("http")
 async def private_api(request, call_next):
@@ -362,6 +364,11 @@ def get_javascript():
 @app.get("/analysis.js")
 def get_analysis_javascript():
     return FileResponse(BASE_DIR / "analysis.js", media_type="text/javascript")
+
+
+@app.get("/ai_analyzer.js")
+def get_ai_javascript():
+    return FileResponse(BASE_DIR / "ai_analyzer.js", media_type="text/javascript")
 
 
 @app.get("/timeline.js")

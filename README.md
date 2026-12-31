@@ -2,7 +2,7 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.10.0 Event Timeline — experimental, local-only.**
+**Status: v0.11.0 Local AI Analyzer — experimental, local-only.**
 
 ## What it does
 
@@ -419,7 +419,8 @@ macOS). These checks do not replace a long-duration macOS performance test.
 - v0.8: RSS and FD sustained-growth candidates (implemented)
 - v0.9: local process and network review signals (implemented)
 - v0.10: shared-time-axis event and system history review (implemented)
-- Later: optional read-only AI diagnosis, bounded execution and audit records
+- v0.11: opt-in local AI hypotheses from anonymized timeline aggregates (implemented)
+- v1.0: release qualification and manual validation (planned)
 
 Built as an independent learning and engineering project.
 
@@ -580,3 +581,50 @@ limits, polling, permissions and asynchronous observations can obscure or
 misalign temporal relationships; coincidence does not establish causality.
 Empty event intervals do not prove inactivity. No event database, export,
 AI diagnosis, process control or external calls in this release.
+
+## AI Analyzer (v0.11)
+
+Optional local Ollama inference, not required for monitoring. It is disabled
+until you load Event Timeline, choose a bucket, preview the anonymized
+aggregate JSON, select an installed model, and explicitly consent.
+
+1. Confirm your Ollama server uses the local-only setting. Official
+   instructions: https://docs.ollama.com/faq (set
+   `disable_ollama_cloud: true` in Ollama server configuration, or
+   `OLLAMA_NO_CLOUD=1` in its environment, then restart Ollama and verify
+   its logs). Inside My Computer does not change or independently verify
+   Ollama's configuration.
+2. Make sure Ollama is running on IPv4 loopback port 11434 and a supported
+   local model is installed (`qwen2.5:3b`, `qwen2.5-coder:3b`, or
+   `llama3.2:3b`). No model is downloaded or pulled by the app.
+3. Load the Timeline, select a bucket and click **選択区間の集計を確認**.
+   Review the exact JSON, tick the local-only/consent checkbox, then
+   **ローカルAIで分析**. Changing target, cursor, model or clearing history
+   invalidates a preview and discards late UI responses. Reconfirm each call.
+
+Only up to five relative buckets (selected +/-2), their duration, sample
+counts, CPU/RAM and system I/O averages, and enumerated observation counts
+are sent. No absolute timestamps, PID, names, addresses, file content,
+path, environment, payloads, or event evidence text. Unavailable metrics
+are null; zero observed events does not imply no activity. Browser-supplied
+aggregates are not authenticated kernel evidence.
+
+The POST endpoint requires same-origin Origin and a custom intent header,
+JSON, bounded 16 KiB input and strict schema. It rejects unknown fields
+without echoing them. One subprocess slot, 60-second hard child timeout,
+fixed GET /api/tags and POST /api/chat on 127.0.0.1:11434, no proxy,
+redirect, model download, cloud URL, or API key. Known local model names
+and nonempty installed model metadata are checked; a compromised or
+misconfigured Ollama server cannot be made trustworthy by these checks.
+Use the official local-only configuration, not merely the loopback URL.
+No actual Ollama model inference is required for automated tests.
+
+The response is bounded and validated against a structured schema
+(https://docs.ollama.com/capabilities/structured-outputs), including
+relative evidence references. Only low/medium-confidence hypotheses
+and fixed read-only UI checks are accepted. Free-text explanations are
+untrusted, rendered as text, never executed and never used as commands.
+A model may hallucinate or give invalid JSON; errors are explicit. Use
+observed evidence and human review, not AI conclusions, for diagnosis.
+No new persistence, export or model calls in the background. No guarantee
+that Ollama itself does not log; follow its own configuration.

@@ -448,6 +448,34 @@
         <p class="description">OS報告の集計値。Machはカーネルのサービス、UnixはBSD系サービスへの呼び出しの分類です。個々の呼び出し名・順序・引数・戻り値は取得しません。32ビットの周回、欠測、プロセスの終了・変更時には差分を無効化します（複数回の周回は識別不可）。観測履歴は最大120点、ブラウザ内メモリのみ。監視自身の負荷も含みます。</p>
       </section>
 
+      <section class="card history analysis-panel" id="growth-inspector">
+        <h2>Resource Growth Inspector</h2>
+        <p id="growth-status" class="description" role="status">プロセスを選択してください</p>
+        <div class="analysis-controls">
+          <button id="growth-live" class="recorded-button" type="button" aria-pressed="false" disabled>5秒観測 OFF</button>
+          <button id="growth-clear" class="recorded-button" type="button">履歴を消去</button>
+        </div>
+        <div class="recorded-metrics analysis-overview">
+          <div><span>RSS</span><strong id="growth-rss">—</strong></div>
+          <div><span>VMS（参考）</span><strong id="growth-vms">—</strong></div>
+          <div><span>FD使用数</span><strong id="growth-fd">—</strong></div>
+        </div>
+        <div class="growth-result">
+          <h3>RSS · メモリ増加候補</h3>
+          <p id="growth-rss-result" role="status">観測待ち</p>
+          <p id="growth-rss-detail" class="description">—</p>
+          <div id="growth-rss-bars" class="syscall-bars growth-bars" role="img" aria-label="RSSの取得履歴"></div>
+        </div>
+        <div class="growth-result">
+          <h3>FD · ディスクリプタ増加候補</h3>
+          <p id="growth-fd-result" role="status">観測待ち</p>
+          <p id="growth-fd-detail" class="description">—</p>
+          <div id="growth-fd-bars" class="syscall-bars growth-bars" role="img" aria-label="FD数の取得履歴"></div>
+        </div>
+        <p id="growth-count" class="description">0 / 120 点</p>
+        <p class="description">直近最大12点、最低7点・30秒。最初と最後の3点の中央値がRSS 16 MiB以上またはFD 8個以上増え、3区間以上増加し、80%以上の区間が非減少なら増加候補。15秒超の欠測・取得失敗で評価をリセット。キャッシュや通常の負荷でも増加するため、リークを証明するものではありません。履歴はブラウザのメモリのみ。自動終了・修復は行いません。</p>
+      </section>
+
       <section class="card history analysis-panel" id="network-inspector">
         <h2>Network Inspector</h2>
         <p id="network-status" class="description" role="status">プロセスを選択してください</p>
@@ -631,6 +659,7 @@
     <script src="/history.js"></script>
     <script src="/analysis.js"></script>
     <script src="/syscall.js"></script>
+    <script src="/growth.js"></script>
     <script src="/process_tree.js"></script>
   </body>
 </html>

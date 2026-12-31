@@ -45,4 +45,5 @@ jobs:
           node --check analysis.js
           node --check process_tree.js
           node --check syscall.js
+          node --check growth.js
           node --test tests/*.test.cjs

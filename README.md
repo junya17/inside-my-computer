@@ -2,7 +2,7 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.7.0 System Call Inspector — experimental, local-only.**
+**Status: v0.8.0 Resource Growth Inspector — experimental, local-only.**
 
 ## What it does
 
@@ -416,7 +416,7 @@ macOS). These checks do not replace a long-duration macOS performance test.
 - v0.5: process tree and observed lifecycle events (implemented)
 - v0.6: FD metadata and aggregate count history (implemented)
 - v0.7: aggregate Mach/Unix system-call counters and rate chart (implemented)
-- v0.8: memory growth / leak candidates
+- v0.8: RSS and FD sustained-growth candidates (implemented)
 - v0.9: suspicious process and network observations
 - Later: optional read-only AI diagnosis, bounded execution and audit records
 
@@ -461,3 +461,39 @@ Manual check: build the helper, select the server, collect twice or enable
 5-second observation; verify the rate chart, clear history and switch PID.
 On macOS the native test creates controlled local pipe I/O in its own
 process; Linux runs parser, identity, error and frontend tests only.
+
+## Resource Growth Inspector (v0.8)
+
+Choose one process, then enable **5秒観測**. Two independently timed trends
+show resident memory (RSS) and observed FD count; virtual size (VMS) is
+context only. This feature detects sustained increases, not confirmed leaks.
+
+- GET /api/processes/{pid}/growth?create_time=... returns RSS/VMS bytes
+  and FD count only (no descriptor rows, paths, names, data or endpoints).
+  Uses the existing bounded FD helper; unsupported, restricted, failed,
+  timed-out and truncated results are not treated as zero. Memory remains
+  separately available if FD enumeration fails. PID and creation time
+  checked before/after. No root, external calls or process mutation.
+- Opt-in 5-second polling; only the newest 120 aggregate points in browser
+  RAM. Stop on tab hiding, selected process change, clearing, fatal error
+  or explicit stop. A missing metric resets only its own trend; gaps over
+  15 seconds and non-increasing timestamps split the observation window.
+- Evaluate at most 12 consecutive valid samples spanning at least 30 s
+  with at least 7 observations. Difference = median(last 3) - median(first 3).
+  Candidate when RSS grows by at least 16 MiB or FD grows by at least 8,
+  with at least 3 increasing intervals and at least 80% nondecreasing
+  intervals for that metric. No result means insufficient evidence or
+  no match to this rule, not proof of a leak-free process.
+- These experimental thresholds are heuristics, not a learned baseline.
+  Normal caching, load, allocator retention, memory compression, FD churn
+  and sampling cadence can cause false positives or false negatives.
+  No threat classification, alert escalation or automatic remediation.
+- Charts are independent zero-based scales, in observation order.
+  No persistent history, no export, no input contents, no AI.
+
+Manual test: in another terminal run `python examples/growth_demo.py`.
+Select its printed PID and start observation during the initial 15-second
+wait. The demo touches at most 40 MiB of buffers and opens at most 20 pipe
+FDs, holds them briefly, then closes/releases them and exits. Ctrl+C also
+cleans up. It intentionally holds resources temporarily, not a real leak.
+Check sustained-growth candidates, stop/clear, and switch processes.

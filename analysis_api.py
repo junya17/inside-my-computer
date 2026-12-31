@@ -272,3 +272,50 @@ def file_descriptors(pid: int, create_time: float = Query(gt=0)):
 def system_calls(pid: int, create_time: float = Query(gt=0)):
     return inspect_selected(pid, create_time, [str(SYSCALL_HELPER), str(pid)],
                             parse_syscalls, include_name=False, include_monotonic=True)
+
+
+@router.get("/{pid}/growth")
+def process_growth(pid: int, create_time: float = Query(gt=0)):
+    """One bounded metadata-only observation, with independent metric timestamps."""
+    if not 0 < pid <= 2**31 - 1 or not math.isfinite(create_time) or create_time <= 0:
+        raise HTTPException(400, "Invalid process identity")
+    try:
+        process = psutil.Process(pid)
+        if process.create_time() != create_time:
+            raise HTTPException(409, "Process identity changed")
+        wall = time.time()
+        start = time.monotonic()
+        memory = process.memory_info()
+        rss_time = (start + time.monotonic()) * 500
+        rss = uint(memory.rss, 53)
+        vms = uint(memory.vms, 53)
+        fd_count, fd_time, fd_status = None, None, "unavailable"
+        try:
+            start = time.monotonic()
+            data = run_helper([str(FD_HELPER), str(pid)])
+            observed = (start + time.monotonic()) * 500
+            if type(data["pid"]) is not int or data["pid"] != pid:
+                raise ValueError("Helper PID mismatch")
+            fds = parse_fds(data)
+            if fds["possibly_truncated"]:
+                fd_status = "truncated"
+            else:
+                fd_count, fd_time, fd_status = fds["fd_count"], observed, "ok"
+        except HTTPException as error:
+            if error.status_code == 404:
+                raise
+            fd_status = {403: "restricted", 503: "unavailable", 504: "timeout"}.get(
+                error.status_code, "failed")
+        except (ValueError, TypeError, KeyError, OverflowError):
+            fd_status = "failed"
+        if psutil.Process(pid).create_time() != create_time:
+            raise HTTPException(409, "Process identity changed")
+        return {"pid": pid, "create_time": create_time, "sampled_at": wall,
+                "rss_bytes": rss, "vms_bytes": vms, "rss_monotonic_ms": rss_time,
+                "fd_count": fd_count, "fd_monotonic_ms": fd_time, "fd_status": fd_status}
+    except (psutil.NoSuchProcess, psutil.ZombieProcess):
+        raise HTTPException(404, "Process not found")
+    except psutil.AccessDenied:
+        raise HTTPException(403, "OS access restricted")
+    except (ValueError, TypeError, KeyError, OverflowError):
+        raise HTTPException(502, "Invalid growth observation")

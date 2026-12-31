@@ -59,3 +59,16 @@ test("fixed endpoint and custom header; late response discarded",async()=>{
   await pending;
   assert.equal(run("aiEvidence"),null);
 });
+
+test("observation rows show real aggregate values, unknowns and candidate counts",()=>{
+  const run=environment();
+  const rows=JSON.parse(run("JSON.stringify(aiObservationRows(buildAiEvidence(data,3)))"));
+  assert.equal(rows.length,5);
+  assert.ok(rows[2].includes("選択区間"));
+  assert.ok(rows[2].includes("CPU 10.0% / RAM 60.0%"));
+  assert.ok(rows[3].includes("RSS/FD増加候補 1/0"));
+  const missing=run("aiObservationRows(buildAiEvidence({...data,historyAvailable:false,lifecycleAvailable:false},0))[0]");
+  assert.ok(missing.includes("CPU 未取得 / RAM 未取得"));
+  assert.ok(missing.includes("出現/消失 未取得/未取得"));
+  assert.ok(!rows.join("").includes("private"));
+});

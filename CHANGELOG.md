@@ -4,8 +4,12 @@
 
 - Local browser security headers, cross-origin rejection, setup and release checks.
 - Threat model, qualification gates and short local API/history smoke test.
-- Full feature stack remains under review; macOS manual and actual Ollama
-  testing, dependency advisories and extended performance qualification pending.
+- Mac smoke feedback: chart containment, axis labels, asset cache policy,
+  bottom-aligned resource bars, AI observation/interpretation separation,
+  duplicate suppression and conservative cited-signal checks.
+- Mac manual testing has begun (startup, history, observed FD growth and
+  local Ollama response); repeat acceptance on the revised build,
+  measurement comparison, dependency advisories and extended soak remain pending.
 
 ## Development milestones
 

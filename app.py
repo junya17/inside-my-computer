@@ -56,22 +56,42 @@ async def lifespan(app):
         finally:
             history.stop()
 
-app = FastAPI(title="Inside My Computer", version="0.11.0", lifespan=lifespan)
+app = FastAPI(title="Inside My Computer", version="1.0.0rc1", lifespan=lifespan,
+              docs_url=None, redoc_url=None)
 # Restrict the Host header to prevent DNS-rebinding access to local telemetry.
 # The default launcher also binds strictly to IPv4 loopback.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 app.include_router(analysis_router)
 app.include_router(ai_router)
 
+# Scripts and styles are shipped locally. Existing charts use inline styles;
+# no inline scripts, eval, remote asset hosts or frames are permitted.
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+       "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+
+
 @app.middleware("http")
 async def private_api(request, call_next):
-    # No CORS opt-in; avoid browser caches holding process telemetry.
-    # The client-address check is defense in depth for accidental non-loopback binding.
+    is_api = request.url.path.startswith("/api/")
+    # Defense in depth; local processes can still call the local API.
     if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
-        return JSONResponse({"detail": "Loopback access only"}, status_code=403)
-    response = await call_next(request)
-    if request.url.path.startswith("/api/"):
+        response = JSONResponse({"detail": "Loopback access only"}, status_code=403)
+    elif is_api and (request.headers.get("sec-fetch-site") in {"cross-site", "same-site"} or
+            ("origin" in request.headers and
+             request.headers["origin"] != "http://" + request.headers.get("host", ""))):
+        response = JSONResponse({"detail": "Same-origin API only"}, status_code=403)
+    else:
+        response = await call_next(request)
+    # Also cover rejected API requests. Do not opt in to CORS.
+    if is_api or request.url.path in {"/", "/openapi.json"}:
         response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Security-Policy"] = CSP
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     return response
 
 # app.py が存在するディレクトリ

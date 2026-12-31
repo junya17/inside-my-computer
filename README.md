@@ -2,7 +2,7 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.11.0 Local AI Analyzer — experimental, local-only.**
+**Status: v1.0.0rc1 — release candidate, experimental, local-only.**
 
 ## What it does
 
@@ -15,6 +15,8 @@ A macOS system analysis tool built with C, Python, and JavaScript.
 - Selected-process IPv4/IPv6 TCP/UDP sockets with local/remote endpoints and state
 - Bounded live history, server-side monotonic sampling timestamps, automatic recovery from transient sampling failures
 - Local SQLite/WAL recording of system metrics, retention limits, historical charts and replay
+- FD metadata, Mach/Unix aggregate counters, resource growth candidates and security review signals
+- Shared-time-axis event timeline and opt-in local Ollama analysis of anonymized aggregates
 
 ## Architecture
 
@@ -34,7 +36,7 @@ FastAPI read-only API  <---------- SQLite / WAL
       |     ^
       |     C / libproc helpers + psutil socket helper (selected PID on demand)
       v
-JavaScript / Canvas: live monitor + historical replay
+JavaScript / Canvas: live monitor + historical replay + review + optional local AI
 ```
 
 Opening more dashboard tabs does not advance the shared CPU/I/O counter baselines.
@@ -50,7 +52,8 @@ The worker deliberately skips missed ticks rather than running catch-up bursts.
 - Clang (Xcode Command Line Tools)
 - Modern web browser
 
-From the repository root:
+From the repository root, use `bash scripts/setup-macos.sh` (normal user,
+Python 3.12+, Clang), or follow these explicit steps:
 
 ```bash
 python3 -m venv .venv
@@ -96,7 +99,7 @@ Use the provided single-worker launcher; do not run multiple Uvicorn workers.
   charts. The separate Recorded History panel reads saved system metrics from
   SQLite and survives closing the browser or restarting the server.
 - Process lifecycle events are in-memory observations, not durable process/thread-specific
-  history or exact kernel events. Anomaly detection is not implemented.
+  history or exact kernel events. Review candidates are heuristic, not proof of an anomaly.
 
 ## Persistent monitoring (v0.3)
 
@@ -376,8 +379,9 @@ and [libproc.c](https://github.com/apple-oss-distributions/xnu/blob/main/libsysc
   privilege separation/sandbox for the native helper is implemented; local
   processes can query the API. Do not expose it on a LAN, use a reverse proxy,
   or open it to the Internet.
-- History is stored locally; no history uploads, credentials, AI connection,
-  arbitrary command execution API, automated remediation, or remote telemetry.
+- History stays local. Optional AI analysis sends only previewed aggregate data to
+  fixed loopback Ollama after explicit consent; no cloud integration, arbitrary
+  command execution API, automated remediation, or remote telemetry.
 
 ## Tests
 
@@ -404,7 +408,7 @@ bounded socket output, a live local listener, and stale frontend responses.
 Process tree tests cover real child creation/disappearance, partial metadata,
 PID reuse across observation gaps, bounded retention, API snapshot reuse,
 search/ancestor visibility, cycle defense and stale selections.
-The live native helper tests require macOS and both compiled helpers; elsewhere
+The live native helper tests require macOS and the compiled helpers; elsewhere
 they are skipped. GitHub Actions checks Linux and macOS (native compilation on
 macOS). These checks do not replace a long-duration macOS performance test.
 `cpu_test.py` remains a manual CPU workload generator, not a unit test.
@@ -420,7 +424,7 @@ macOS). These checks do not replace a long-duration macOS performance test.
 - v0.9: local process and network review signals (implemented)
 - v0.10: shared-time-axis event and system history review (implemented)
 - v0.11: opt-in local AI hypotheses from anonymized timeline aggregates (implemented)
-- v1.0: release qualification and manual validation (planned)
+- v1.0.0rc1: release checks, local browser security headers, setup and manual qualification (implemented; final release pending)
 
 Built as an independent learning and engineering project.
 
@@ -628,3 +632,24 @@ A model may hallucinate or give invalid JSON; errors are explicit. Use
 observed evidence and human review, not AI conclusions, for diagnosis.
 No new persistence, export or model calls in the background. No guarantee
 that Ollama itself does not log; follow its own configuration.
+
+
+## v1.0 release candidate
+
+This is not a final security certification or production release. The
+release candidate adds first-party-only scripts, a restrictive content
+security policy (inline styles are retained for charts), anti-framing,
+same-origin request and resource protections, no-store API responses
+(including rejected requests), and no CDN-backed API docs UI. The raw
+OpenAPI schema remains available locally at /openapi.json. The app is
+not an authentication boundary against other local programs.
+
+- Read [SECURITY.md](SECURITY.md) for the threat model and responsible reporting.
+- Read [CHANGELOG.md](CHANGELOG.md) and [release qualification](docs/RELEASE_CHECKLIST.md).
+- Run `bash scripts/check-release.sh` after installing development dependencies.
+- Run `python scripts/smoke_local.py --seconds 15` for a temporary,
+  loopback-only two-client API/history smoke test; it does not invoke AI.
+  It reports observed server RSS, not a leak verdict or a long-run benchmark.
+- Final release requires macOS native/visual checks, real local Ollama
+  inference, longer-term stability and dependency advisory review.
+  No tag, release, or merge is implied by this candidate.

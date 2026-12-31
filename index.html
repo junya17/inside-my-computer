@@ -7,7 +7,7 @@
     <title>Inside My Computer</title>
 
     <!-- 外部CSS -->
-    <link rel="stylesheet" href="/style.css?v=rc1-chart2" />
+    <link rel="stylesheet" href="/style.css?v=rc1-polish1" />
   </head>
 
   <body>
@@ -595,6 +595,9 @@
           <span id="ai-status" class="description" role="status">分析待ち</span>
         </div>
         <div id="ai-result" hidden>
+          <h3>観測事実（送信した集計）</h3>
+          <ul id="ai-observations"></ul>
+          <p class="description">増加候補はイベント件数です。0件は未観測の場合もあり、同一区間の変化が同じプロセスに由来するとは限りません。</p>
           <h3>AIによる仮説（未検証）</h3>
           <p id="ai-summary"></p>
           <div id="ai-hypotheses"></div>
@@ -761,6 +764,6 @@
     <script src="/security_review.js"></script>
     <script src="/process_tree.js"></script>
     <script src="/timeline.js"></script>
-    <script src="/ai_analyzer.js"></script>
+    <script src="/ai_analyzer.js?v=rc1-polish1"></script>
   </body>
 </html>

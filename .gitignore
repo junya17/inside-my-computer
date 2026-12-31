@@ -25,3 +25,5 @@ history.sqlite3-shm
 history.sqlite3-journal
 
 /native/libproc_fds_json
+
+/native/libproc_syscalls_json

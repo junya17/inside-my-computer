@@ -2,7 +2,7 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.6.0 File Descriptor Inspector — experimental, local-only.**
+**Status: v0.7.0 System Call Inspector — experimental, local-only.**
 
 ## What it does
 
@@ -59,6 +59,7 @@ python -m pip install -r requirements.txt
 clang -std=c11 -Wall -Wextra native/libproc_threads_json.c -o native/libproc_threads_json
 clang -std=c11 -Wall -Wextra native/libproc_regions_json.c -o native/libproc_regions_json
 clang -std=c11 -Wall -Wextra native/libproc_fds_json.c -o native/libproc_fds_json
+clang -std=c11 -Wall -Wextra native/libproc_syscalls_json.c -o native/libproc_syscalls_json
 python app.py
 ```
 
@@ -414,9 +415,49 @@ macOS). These checks do not replace a long-duration macOS performance test.
 - v0.4: VM region metadata and per-process socket inspection (implemented; per-process throughput deferred)
 - v0.5: process tree and observed lifecycle events (implemented)
 - v0.6: FD metadata and aggregate count history (implemented)
-- v0.7: syscall observation feasibility and constraints
+- v0.7: aggregate Mach/Unix system-call counters and rate chart (implemented)
 - v0.8: memory growth / leak candidates
 - v0.9: suspicious process and network observations
 - Later: optional read-only AI diagnosis, bounded execution and audit records
 
 Built as an independent learning and engineering project.
+
+
+## System Call Inspector (v0.7)
+
+Select a PID (or the monitoring server itself), then click カウンターを取得.
+Start 5秒観測 for an optional 5-second sampling cadence. Mach and Unix
+cumulative counters and interval-average rates are shown separately.
+The first observation is a baseline; a second successful observation gives
+a rate. The horizontal axis is observation order, not uniform elapsed time.
+
+- Read-only endpoint: GET /api/processes/{pid}/syscalls?create_time=...
+  calls macOS libproc PROC_PIDTASKINFO; exposes only PID, creation time,
+  observation timestamps, 32-bit Mach/Unix counters and width metadata.
+  The native helper prints no other task-info fields.
+- The OS ABI represents these counts as signed 32-bit fields; the helper
+  preserves their bits as unsigned values. A decrease, nonpositive elapsed
+  time or different process identity makes the interval unavailable. Multiple
+  wraps between samples cannot be detected. The counters are OS-reported,
+  not a guarantee of complete syscall accounting.
+- Rate = counter difference / elapsed monotonic seconds (midpoint estimate
+  of helper execution, not exact syscall time). A successful zero rate is
+  distinct from an unavailable interval.
+- PID + creation time checked before and after collection; helper timeout
+  5 seconds; shared maximum 2 concurrent analysis helpers. Permission
+  errors and unsupported platforms fail closed; no sudo, tracing, task
+  port, SIP changes, syscall names, arguments, return values or contents.
+- History is capped at 120 observations in browser RAM. No automatic
+  collection until enabled; polling stops on hidden tab, errors, target
+  changes, and clearing. No SQLite, persistent browser storage, or export.
+  Watching the monitoring server includes its own monitoring overhead.
+- This is an aggregate activity indicator, not a syscall trace or a
+  security diagnosis.
+
+Apple XNU source: [proc_info.h](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/proc_info.h)
+and [bsd_kern.c](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/bsd_kern.c).
+
+Manual check: build the helper, select the server, collect twice or enable
+5-second observation; verify the rate chart, clear history and switch PID.
+On macOS the native test creates controlled local pipe I/O in its own
+process; Linux runs parser, identity, error and frontend tests only.

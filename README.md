@@ -2,7 +2,7 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.5.1 Process Tree & Lifecycle + Relationship Map — experimental, local-only.**
+**Status: v0.6.0 File Descriptor Inspector — experimental, local-only.**
 
 ## What it does
 
@@ -58,6 +58,7 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 clang -std=c11 -Wall -Wextra native/libproc_threads_json.c -o native/libproc_threads_json
 clang -std=c11 -Wall -Wextra native/libproc_regions_json.c -o native/libproc_regions_json
+clang -std=c11 -Wall -Wextra native/libproc_fds_json.c -o native/libproc_fds_json
 python app.py
 ```
 
@@ -316,6 +317,48 @@ into roots; a genuine reparented process may therefore appear as a root.
    Check for the PID disappearance. Other ordinary OS process changes may
    appear concurrently. This test demonstrates observation, not exact timing.
 
+## File Descriptor Inspector (v0.6)
+
+Select a process and click **FDを取得**. The macOS native helper calls only
+`proc_pidinfo(..., PROC_PIDLISTFDS, ...)` to enumerate FD numbers and kernel
+type codes. It uses a fixed 4096-entry buffer and the shared analysis helper
+timeout (5 seconds) and concurrency cap (2). A full buffer reports a lower
+bound and an unknown total; no retries or privilege escalation. No
+`proc_pidfdinfo`, pathname lookup, target-file open, file contents, environment,
+arguments, socket payloads or credentials are requested. Unknown type codes
+remain UNKNOWN. VNODE is a broad type (not necessarily a regular file); the
+stdin/stdout/stderr labels are conventional slots, not asserted destinations.
+The type counts describe returned records, not all resources or a process's
+RLIMIT_NOFILE; the resource limit itself is not queried.
+
+- `GET /api/processes/{pid}/fds?create_time=...` verifies identity before and
+  after, returns allowlisted fields only and no process name. Existing loopback,
+  Host and no-store protections apply. Missing helper, denied access, process
+  exit/reuse, timeouts and malformed output are explicitly unavailable, not zero.
+- Filter by type; display 128 records per page. For a socket FD, 通信照合
+  selects its number in Network Inspector and requests a fresh INET snapshot.
+  FD numbers may be reused even inside one process; separate observations are
+  not proof of the same underlying object. UNIX sockets and missing/truncated
+  network records may not match. No network endpoints enter FD history.
+- Manual observations and optional five-second recording retain only time,
+  FD total and VNODE/socket/pipe aggregate counts (120 points) in browser RAM.
+  Failed or capped samples have null counts; recording stops on failure,
+  pauses while the tab is hidden and resets on process selection/reload.
+  The bar sequence uses sample index, not a continuous time axis.
+  No SQLite, localStorage, export, server-side FD history or cloud transmission;
+  existing system-metric SQLite persistence remains unchanged. An increasing
+  count is an investigation signal, not a confirmed FD leak.
+
+Manual validation: choose the monitoring server itself, fetch FDs and compare
+TCP socket rows via 通信照合. Start five-second recording; observe normal changes
+while accessing the dashboard. No elevated permissions needed. For a controlled
+test the macOS CI opens its own temporary file, pipe and socket and verifies
+their FD type codes without reading any contents. Linux runs parser/API/frontend
+tests, but cannot run the macOS helper.
+
+Reference: Apple XNU [proc_info.h](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/proc_info.h)
+and [libproc.c](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.c).
+
 ## Local security boundary
 
 - The launcher binds to IPv4 loopback (`127.0.0.1`) and disables proxy headers.
@@ -370,7 +413,10 @@ macOS). These checks do not replace a long-duration macOS performance test.
 - v0.3: persistent SQLite history, configurable retention and replay (implemented)
 - v0.4: VM region metadata and per-process socket inspection (implemented; per-process throughput deferred)
 - v0.5: process tree and observed lifecycle events (implemented)
-- v0.6: anomaly detection and correlated diagnostics
+- v0.6: FD metadata and aggregate count history (implemented)
+- v0.7: syscall observation feasibility and constraints
+- v0.8: memory growth / leak candidates
+- v0.9: suspicious process and network observations
 - Later: optional read-only AI diagnosis, bounded execution and audit records
 
 Built as an independent learning and engineering project.

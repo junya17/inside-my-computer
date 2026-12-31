@@ -19,6 +19,11 @@ router = APIRouter(prefix="/api/processes")
 ROOT = Path(__file__).resolve().parent
 REGION_HELPER = ROOT / "native" / "libproc_regions_json"
 NETWORK_HELPER = ROOT / "network_snapshot.py"
+FD_HELPER = ROOT / "native" / "libproc_fds_json"
+MAX_FDS = 4096
+FD_TYPES = {0: "ATALK", 1: "VNODE", 2: "SOCKET", 3: "PSHM",
+            4: "PSEM", 5: "KQUEUE", 6: "PIPE", 7: "FSEVENTS",
+            9: "NETPOLICY", 10: "CHANNEL", 11: "NEXUS"}
 MAX_REGIONS = 512
 SLOTS = BoundedSemaphore(2)
 MAX_HELPER_OUTPUT = 1024 * 1024
@@ -159,6 +164,32 @@ def parse_sockets(data):
     }
 
 
+def parse_fds(data):
+    rows = data["descriptors"]
+    partial = data["possibly_truncated"]
+    if (not isinstance(rows, list) or len(rows) > MAX_FDS or
+            type(partial) is not bool or partial != (len(rows) == MAX_FDS)):
+        raise ValueError("Invalid FD snapshot")
+    seen = set()
+    descriptors = []
+    counts = {}
+    for raw in rows:
+        fd = uint(raw["fd"], 31)
+        code = uint(raw["type_code"])
+        if fd in seen:
+            raise ValueError("Duplicate FD")
+        seen.add(fd)
+        kind = FD_TYPES.get(code, "UNKNOWN")
+        counts[kind] = counts.get(kind, 0) + 1
+        descriptors.append({"fd": fd, "type_code": code, "kind": kind,
+                            "standard_slot": {0: "stdin", 1: "stdout", 2: "stderr"}.get(fd)})
+    return {"descriptors": sorted(descriptors, key=lambda row: row["fd"]),
+            "observed_count": len(descriptors),
+            "fd_count": None if partial else len(descriptors),
+            "possibly_truncated": partial, "limit": MAX_FDS,
+            "type_counts": counts}
+
+
 def run_helper(arguments):
     if not SLOTS.acquire(blocking=False):
         raise HTTPException(503, "Analysis helper busy")
@@ -182,7 +213,7 @@ def run_helper(arguments):
     return json.loads(result.stdout)
 
 
-def inspect_selected(pid, expected, arguments, parse):
+def inspect_selected(pid, expected, arguments, parse, *, include_name=True):
     if not 0 < pid <= 2**31 - 1 or not math.isfinite(expected) or expected <= 0:
         raise HTTPException(400, "Invalid process identity")
     try:
@@ -190,7 +221,7 @@ def inspect_selected(pid, expected, arguments, parse):
         created = process.create_time()
         if created != expected:
             raise HTTPException(409, "Process identity changed")
-        name = process.name()
+        name = {"name": process.name()} if include_name else {}
         started = time.time()
         data = run_helper(arguments)
         if type(data["pid"]) is not int or data["pid"] != pid:
@@ -198,7 +229,7 @@ def inspect_selected(pid, expected, arguments, parse):
         if psutil.Process(pid).create_time() != created:
             raise HTTPException(409, "Process identity changed")
         parsed = parse(data)
-        return {"pid": pid, "name": name, "create_time": created, "sampled_at": started, **parsed}
+        return {"pid": pid, **name, "create_time": created, "sampled_at": started, **parsed}
     except (psutil.NoSuchProcess, psutil.ZombieProcess):
         raise HTTPException(404, "Process not found")
     except psutil.AccessDenied:
@@ -220,3 +251,9 @@ def memory_regions(pid: int, create_time: float = Query(gt=0),
 @router.get("/{pid}/network")
 def network_connections(pid: int, create_time: float = Query(gt=0)):
     return inspect_selected(pid, create_time, [sys.executable, str(NETWORK_HELPER), str(pid)], parse_sockets)
+
+
+@router.get("/{pid}/fds")
+def file_descriptors(pid: int, create_time: float = Query(gt=0)):
+    return inspect_selected(pid, create_time, [str(FD_HELPER), str(pid)], parse_fds,
+                            include_name=False)

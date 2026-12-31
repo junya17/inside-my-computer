@@ -614,3 +614,11 @@ button.graph-node:hover { background: #2d4057; border-color: #80a5d5; }
   .graph-controls button { flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) { button.graph-node { transition: none; } }
+
+/* FD count history is intentionally aggregate-only. */
+#fd-type-bar { display:flex; height:12px; border-radius:6px; overflow:hidden; background:#374151; margin-top:12px; }
+#fd-type-bar span { display:block; min-width:0; }
+.fd-history-bars { display:flex; gap:2px; align-items:flex-end; height:100px; background:#151d28; border:1px solid #354255; border-radius:7px; padding:7px; margin-top:12px; }
+.fd-history-bars span { flex:1 1 0; min-width:0; background:#50b5ff; border-radius:2px 2px 0 0; }
+.fd-history-bars .missing { background:#64748b; opacity:.65; }
+#fd-history-table td { font-variant-numeric:tabular-nums; }

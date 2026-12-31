@@ -55,7 +55,7 @@ async def lifespan(app):
         finally:
             history.stop()
 
-app = FastAPI(title="Inside My Computer", version="0.5.1", lifespan=lifespan)
+app = FastAPI(title="Inside My Computer", version="0.6.0", lifespan=lifespan)
 # Restrict the Host header to prevent DNS-rebinding access to local telemetry.
 # The default launcher also binds strictly to IPv4 loopback.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])

@@ -524,3 +524,17 @@ td:first-child {
 .protection-text { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: bold; }
 #regions-table tr[data-wx="true"] { background: rgba(251,191,36,.07); }
 .card .history-jump + .history-jump { margin-left: 14px; }
+
+/* v0.5 process inventory */
+.tree-pagination { align-items: center; margin-top: 12px; }
+.tree-subheading { margin: 24px 0 12px; }
+.tree-table { max-height: 480px; }
+.tree-name-cell { min-width: 230px; }
+.tree-name { display: inline-flex; align-items: center; gap: 6px; }
+.tree-toggle { background: transparent; color: #b4cbeb; border: 1px solid transparent; border-radius: 4px; width: 28px; height: 29px; cursor: pointer; font-size: 15px; }
+.tree-toggle:focus-visible { outline: 2px solid #50b5ff; }
+.tree-toggle:disabled { cursor: default; opacity: .45; }
+.tree-event-appeared { color: #34d399; }
+.tree-event-disappeared { color: #fb7185; }
+.tree-event-replaced { color: #fbbf24; }
+.tree-inspect { padding: 5px 10px; }

@@ -19,7 +19,7 @@
         <h1>Inside My Computer</h1>
         <p class="description">Real-time CPU & Memory Monitor</p>
         <p id="status" role="status">接続中...</p>
-        <a class="history-jump" href="#persistent-history">保存履歴を見る ↓</a>
+        <a class="history-jump" href="#process-tree">プロセスツリー ↓</a> · <a class="history-jump" href="#persistent-history">保存履歴を見る ↓</a>
       </header>
 
       <!-- ========================================
@@ -194,7 +194,7 @@
       <!-- ========================================
      8. Process Inspector
      ======================================== -->
-      <section class="card history">
+      <section class="card history" id="process-inspector">
         <h2>Process Inspector</h2>
 
         <!-- 選択中のプロセス -->
@@ -409,6 +409,64 @@
         <p class="description">IPv4/IPv6のTCP・UDPソケット情報。送受信速度は未取得（LiveのNetwork I/Oはシステム全体）。通信内容・DNS逆引き・履歴保存は行いません。</p>
       </section>
 
+      <section class="card" id="process-tree">
+        <h2>Process Tree &amp; Lifecycle</h2>
+        <p id="tree-status" class="description" role="status">初回サンプルを取得中…</p>
+        <div class="recorded-controls">
+          <label>検索（名前・PID）
+            <input id="tree-search" type="search" placeholder="例: python / 8631" maxlength="128" />
+          </label>
+          <button type="button" class="recorded-button" id="tree-refresh">取得</button>
+          <button type="button" class="recorded-button" id="tree-live" aria-pressed="true">自動更新 ON</button>
+          <button type="button" class="recorded-button" id="tree-expand">すべて展開</button>
+          <button type="button" class="recorded-button" id="tree-collapse">すべて折りたたむ</button>
+        </div>
+        <div class="recorded-metrics analysis-overview">
+          <div><span>OS列挙 PID数</span><strong id="tree-count">—</strong></div>
+          <div><span>識別情報不明 / 一部不明</span><strong id="tree-unknown">—</strong></div>
+          <div><span>出現 / 消失（起動後累計）</span><strong id="tree-changes">—</strong></div>
+          <div><span>PID再利用検出（起動後累計）</span><strong id="tree-replaced">—</strong></div>
+        </div>
+        <div class="table-wrapper analysis-table tree-table">
+          <table>
+            <thead><tr><th>Process / 親子関係</th><th>PID</th><th>PPID</th><th>作成時刻（OS報告）</th><th>解析</th></tr></thead>
+            <tbody id="tree-rows"></tbody>
+          </table>
+        </div>
+        <div class="recorded-controls tree-pagination">
+          <button type="button" class="recorded-button" id="tree-prev" disabled>← 前へ</button>
+          <span id="tree-page" class="description">—</span>
+          <button type="button" class="recorded-button" id="tree-next" disabled>次へ →</button>
+        </div>
+        <p class="description" id="tree-selection-status" role="status">解析を選ぶと既存のProcess Inspectorに連動します。</p>
+        <a class="history-jump" href="#process-inspector">Process Inspectorへ ↑</a>
+        <p class="description">親が不明・未取得、または関係を安全に結べない場合はルートに表示。ツリーは非アトミックな観測結果です。</p>
+        <h3 class="tree-subheading">Lifecycle Events</h3>
+        <div class="recorded-controls">
+          <label>イベント種別
+            <select id="tree-event-filter">
+              <option value="all">すべて</option>
+              <option value="appeared">PID出現</option>
+              <option value="disappeared">PID消失</option>
+              <option value="replaced">PID再利用</option>
+            </select>
+          </label>
+          <span id="tree-event-summary" class="description">—</span>
+        </div>
+        <div class="table-wrapper analysis-table">
+          <table>
+            <thead><tr><th>検出時刻</th><th>変化</th><th>PID</th><th>Process</th><th>観測間隔</th></tr></thead>
+            <tbody id="tree-events"></tbody>
+          </table>
+        </div>
+        <div class="recorded-controls tree-pagination">
+          <button type="button" class="recorded-button" id="tree-event-prev" disabled>← 前へ</button>
+          <span id="tree-event-page" class="description">—</span>
+          <button type="button" class="recorded-button" id="tree-event-next" disabled>次へ →</button>
+        </div>
+        <p class="description">約3秒間隔のPID一覧差分。短命なプロセスは見逃す場合があり、時刻はOSの生成・終了イベント時刻ではありません。直近500件をサーバーのメモリに保持し、再起動で消えます。コマンドライン・環境変数・ファイルパスはAPIで返したり保存したりしません。</p>
+      </section>
+
       <section class="card persistent-history" id="persistent-history">
         <div class="recorded-header">
           <div>
@@ -485,5 +543,6 @@
     <script src="/script.js"></script>
     <script src="/history.js"></script>
     <script src="/analysis.js"></script>
+    <script src="/process_tree.js"></script>
   </body>
 </html>

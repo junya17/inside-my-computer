@@ -2,12 +2,13 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.4.0 Memory & Network Analysis — experimental, local-only.**
+**Status: v0.5.0 Process Tree & Lifecycle — experimental, local-only.**
 
 ## What it does
 
 - System CPU and CPU per logical core; memory, swap, memory pressure, disk and network I/O
 - Top 10 processes by CPU or RSS
+- Searchable process tree, PPID relationships and bounded observed lifecycle events
 - Process Inspector: CPU time, RSS, VMS, status and OS thread count
 - Native macOS thread inspection using libproc, per-thread CPU and state timelines
 - Selected-process VM region metadata, permission breakdown and page statistics
@@ -21,7 +22,7 @@ A macOS system analysis tool built with C, Python, and JavaScript.
 macOS / psutil
       |
       v
-Single background sampler (system ~1s; processes ~2s)
+Single background sampler (system ~1s; top processes ~2s; process tree ~3s)
       |                                    |
       v                                    v
 Latest live snapshots             bounded history queue
@@ -92,7 +93,8 @@ Use the provided single-worker launcher; do not run multiple Uvicorn workers.
 - Live charts retain up to 60 browser samples; closing or reloading loses those
   charts. The separate Recorded History panel reads saved system metrics from
   SQLite and survives closing the browser or restarting the server.
-- Durable process/thread-specific history and anomaly detection are not implemented.
+- Process lifecycle events are in-memory observations, not durable process/thread-specific
+  history or exact kernel events. Anomaly detection is not implemented.
 
 ## Persistent monitoring (v0.3)
 
@@ -251,6 +253,55 @@ Implementation references: Apple XNU
 [proc_info.c](https://github.com/apple/darwin-xnu/blob/main/bsd/kern/proc_info.c),
 and [psutil documentation](https://psutil.readthedocs.io/stable/).
 
+## Process Tree & Lifecycle (v0.5)
+
+The process inventory is collected by the existing single background sampler
+approximately every three seconds. It continues collecting when the browser is
+closed or the panel is paused. The browser reads the same snapshot across tabs;
+refreshes do not trigger extra OS enumeration. Search by name or PID, expand or
+collapse branches, page through 100 visible rows, and select a readable process
+for the existing inspectors. The tree uses reported PPID as an **observed** link,
+not proof of an atomic parent/child relationship. Missing/unknown parents,
+self-links, newer parent identities and cycles are conservatively separated
+into roots; a genuine reparented process may therefore appear as a root.
+
+- Each listed PID is retained even if metadata is denied or the process exits
+  during collection. Identity is checked before/after reading metadata.
+  Partial fields remain unknown; they never become zero data.
+- The first successful scan is a baseline, not a batch of birth events.
+  Subsequent complete listings report PID appearances/disappearances.
+  A changed verified creation timestamp for a previously present PID reports
+  reuse, even across temporary metadata gaps. Unknown identity transitions
+  alone do not create an event.
+- These are **sampling differences**, not continuous kernel notifications:
+  short-lived processes between scans, or PID reuse when identity is
+  unreadable, may be missed. The detection timestamp is scan completion;
+  the observation gap uses a monotonic clock. Slow/failed scans widen the
+  gap; a failed or oversized scan does not advance the comparison baseline.
+  The inventory is capped at 8192 PIDs; exceeding it produces unavailable
+  data rather than false disappearance events.
+- The latest 500 events and lifetime-of-server counts are retained in RAM,
+  with eviction count shown. They reset on server restart; the v0.3 SQLite
+  system history is unchanged. The display has a pause switch for reviewing
+  a stable snapshot and a manual refresh.
+- Only PID, PPID, process name and creation timestamp are exposed for the
+  inventory. No command-line, environment or file-path fields are returned
+  or stored; psutil's name resolution may internally consult the executable
+  name from argv. This is read-only and requires no privilege escalation.
+- `GET /api/process-tree` returns the sampled inventory, time/gap metadata,
+  event counts and recent events. It follows the same loopback/no-store and
+  stale sample protections as the system API.
+
+### Manual validation on macOS
+
+1. Launch the dashboard normally, open Process Tree and search for the Python
+   monitoring process. Check the parent PID and select it for inspection.
+2. In a second Terminal tab run `sleep 30`. Wait one or more inventory scans,
+   search for `sleep`, and check the appearance event and parent shell.
+3. Interrupt your own sleep command with Ctrl+C and wait for the next scan.
+   Check for the PID disappearance. Other ordinary OS process changes may
+   appear concurrently. This test demonstrates observation, not exact timing.
+
 ## Local security boundary
 
 - The launcher binds to IPv4 loopback (`127.0.0.1`) and disables proxy headers.
@@ -278,6 +329,7 @@ python -m unittest discover -s tests -v
 node --check script.js
 node --check history.js
 node --check analysis.js
+node --check process_tree.js
 node --test tests/*.test.cjs
 ```
 
@@ -291,6 +343,9 @@ collection timestamps, 64-bit thread IDs, permission cooldown, chart gaps,
 replay controls and no-data states. Analysis tests exercise exact addresses,
 region validation and pagination, PID identity, error/permission handling,
 bounded socket output, a live local listener, and stale frontend responses.
+Process tree tests cover real child creation/disappearance, partial metadata,
+PID reuse across observation gaps, bounded retention, API snapshot reuse,
+search/ancestor visibility, cycle defense and stale selections.
 The live native helper tests require macOS and both compiled helpers; elsewhere
 they are skipped. GitHub Actions checks Linux and macOS (native compilation on
 macOS). These checks do not replace a long-duration macOS performance test.
@@ -300,7 +355,8 @@ macOS). These checks do not replace a long-duration macOS performance test.
 
 - v0.3: persistent SQLite history, configurable retention and replay (implemented)
 - v0.4: VM region metadata and per-process socket inspection (implemented; per-process throughput deferred)
-- v0.5: anomaly detection and correlated diagnostics
-- v0.6: optional read-only AI diagnosis, bounded execution and audit records
+- v0.5: process tree and observed lifecycle events (implemented)
+- v0.6: anomaly detection and correlated diagnostics
+- Later: optional read-only AI diagnosis, bounded execution and audit records
 
 Built as an independent learning and engineering project.

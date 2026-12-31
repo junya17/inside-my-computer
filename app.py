@@ -15,6 +15,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sampler import Sampler, SnapshotUnavailable
 from history import HistoryConfig, HistoryRecorder, HistoryUnavailable, MAX_RANGE_SECONDS, MAX_POINTS
 from analysis_api import router as analysis_router
+from process_tree import ProcessTracker, TREE_INTERVAL
 
 
 # ========================================
@@ -38,9 +39,11 @@ async def lifespan(app):
                                   configuration_error="Invalid history configuration")
     app.state.history = history
     history.start()
+    process_tracker = ProcessTracker()
     sampler = Sampler({
         "system": (SYSTEM_INTERVAL, collect_system_info),
         "processes": (PROCESS_INTERVAL, collect_processes),
+        "process_tree": (TREE_INTERVAL, process_tracker.collect),
     }, on_snapshot=history.submit)
     app.state.sampler = sampler
     try:
@@ -52,7 +55,7 @@ async def lifespan(app):
         finally:
             history.stop()
 
-app = FastAPI(title="Inside My Computer", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="Inside My Computer", version="0.5.0", lifespan=lifespan)
 # Restrict the Host header to prevent DNS-rebinding access to local telemetry.
 # The default launcher also binds strictly to IPv4 loopback.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -361,6 +364,11 @@ def get_analysis_javascript():
     return FileResponse(BASE_DIR / "analysis.js", media_type="text/javascript")
 
 
+@app.get("/process_tree.js")
+def get_process_tree_javascript():
+    return FileResponse(BASE_DIR / "process_tree.js", media_type="text/javascript")
+
+
 @app.get("/history.js")
 def get_history_javascript():
     return FileResponse(BASE_DIR / "history.js", media_type="text/javascript")
@@ -559,6 +567,13 @@ def get_system_info():
         "sampled_at": snapshot.sampled_at,
         "sample_monotonic_ms": snapshot.monotonic * 1000,
     }
+
+
+@app.get("/api/process-tree")
+def get_process_tree():
+    snapshot = latest_sample("process_tree")
+    return {**snapshot.data, "sampled_at": snapshot.sampled_at,
+            "sample_monotonic_ms": snapshot.monotonic * 1000}
 
 
 @app.get("/api/processes")

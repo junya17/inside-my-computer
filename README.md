@@ -2,7 +2,7 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.2.0 Reliability — experimental, local-only.**
+**Status: v0.3.0 Persistent Monitoring — experimental, local-only.**
 
 ## What it does
 
@@ -10,7 +10,8 @@ A macOS system analysis tool built with C, Python, and JavaScript.
 - Top 10 processes by CPU or RSS
 - Process Inspector: CPU time, RSS, VMS, status and OS thread count
 - Native macOS thread inspection using libproc, per-thread CPU and state timelines
-- Bounded in-memory history, server-side monotonic sampling timestamps, automatic recovery from transient sampling failures
+- Bounded live history, server-side monotonic sampling timestamps, automatic recovery from transient sampling failures
+- Local SQLite/WAL recording of system metrics, retention limits, historical charts and replay
 
 ## Architecture
 
@@ -19,13 +20,18 @@ macOS / psutil
       |
       v
 Single background sampler (system ~1s; processes ~2s)
-      |
+      |                                    |
+      v                                    v
+Latest live snapshots             bounded history queue
+      |                                    |
+      |                             SQLite writer thread
+      |                                    |
+      v                                    v
+FastAPI read-only API  <---------- SQLite / WAL
+      |     ^
+      |     C / libproc helper (selected PID on demand)
       v
-Thread-safe latest snapshots --> FastAPI read-only API --> JavaScript / Canvas
-                                       ^
-                                       |
-                            C / libproc helper
-                            (selected PID on demand)
+JavaScript / Canvas: live monitor + historical replay
 ```
 
 Opening more dashboard tabs does not advance the shared CPU/I/O counter baselines.
@@ -80,9 +86,99 @@ Use the provided single-worker launcher; do not run multiple Uvicorn workers.
 - A fresh sample is requested through the API; before the first sample, after a
   failed collection, or if the latest snapshot is too old (10 seconds), the
   endpoint returns HTTP 503. The dashboard identifies unavailable/stale results.
-- History is limited to 60 samples in the browser. Reloading or closing the page
-  loses chart history. The server keeps only the latest snapshot of each metric
-  group. Durable history and anomaly detection are not implemented.
+- Live charts retain up to 60 browser samples; closing or reloading loses those
+  charts. The separate Recorded History panel reads saved system metrics from
+  SQLite and survives closing the browser or restarting the server.
+- Durable process/thread-specific history and anomaly detection are not implemented.
+
+## Persistent monitoring (v0.3)
+
+`python app.py` starts both live collection and the local history writer. On
+macOS the database is stored outside the repository:
+
+```text
+~/Library/Application Support/Inside My Computer/history.sqlite3
+```
+
+The dedicated directory must be user-owned and mode 0700 (or more restrictive);
+the database is created with mode 0600. A custom directory can be configured
+with an environment variable. The application refuses a broadly accessible
+directory/database or unsupported database schema, while live monitoring keeps
+working. Linux development uses
+`~/.local/share/inside-my-computer/history.sqlite3`.
+
+### Recording and retention
+
+Only system-wide CPU/RAM/swap percentages, memory pressure, disk and network
+throughput and swap I/O are recorded. Process names/PIDs, command lines, thread
+IDs, credentials and network destinations are not stored. Per-core history
+remains live-only.
+
+The writer runs separately from the sampler with a bounded 32-record queue and
+a five-second retry delay after storage failures. If recording falls behind,
+failed submissions are counted; no synthetic samples are backfilled.
+Writes use SQLite WAL and FULL synchronous mode. A normal shutdown attempts to
+flush queued records; abrupt termination or power loss can still lose samples.
+
+| Environment variable | Default | Allowed |
+|---|---:|---|
+| `IMC_HISTORY_ENABLED` | 1 | 0 (disabled) or 1 |
+| `IMC_HISTORY_DIR` | OS-specific path above | Dedicated private directory |
+| `IMC_HISTORY_INTERVAL` | 5 | 1–300 seconds |
+| `IMC_HISTORY_RETENTION_DAYS` | 7 | 1–30 days |
+| `IMC_HISTORY_MAX_ROWS` | 150000 | 100–500000 |
+
+The effective limit is whichever is reached first: age or maximum rows.
+Pruning occurs at database initialization and after writes. The interval is a
+minimum target, not a guaranteed schedule; samples can be missed during high
+load, sleep, collection failures or writer backpressure. SQLite reuses freed
+pages; pruning does not guarantee immediate file-size reduction. There is no
+hard byte quota or secure erasure guarantee. System sleep or server shutdown
+stops collection; browser closure does not. This is not a macOS LaunchAgent.
+
+Example: record for up to 14 days, reducing the sampling rate to ten seconds:
+
+```bash
+IMC_HISTORY_RETENTION_DAYS=14 IMC_HISTORY_INTERVAL=10 python app.py
+```
+
+To stop storing new samples (without deleting existing data):
+
+```bash
+IMC_HISTORY_ENABLED=0 python app.py
+```
+
+The database uses ordinary SQLite, not application-level encryption. Use macOS
+FileVault where appropriate; system-performance metadata may be sensitive.
+Keep the directory private and do not upload it. The history database and its
+sidecars are excluded from Git.
+
+### Recorded History panel
+
+Open **保存履歴を見る** from the dashboard. Choose 15 minutes to 30 days and
+optionally set a local end time. Click **履歴を取得** to refresh the historical
+view. Use the slider or replay button to inspect a time bucket. The storage
+badge shows the actual recorder state; the count is refreshed periodically.
+
+History queries return at most 720 time buckets (360 in this UI); each contains
+a recorded sample count, mean of available numeric observations, CPU/RAM maxima,
+and the highest observed Memory Pressure state. Empty buckets and unavailable
+metrics are null/gaps, not zeros. Averages are not duration-weighted; maxima
+cover sampled points, not exact unsampled peaks. Intervals use UTC Unix seconds
+on disk and are displayed in the browser's local timezone. A process restart has
+a distinct session ID, and wall-clock adjustments may affect grouping/retention.
+
+Replay advances one bucket per 0.4 seconds; it is a visual replay of recorded
+aggregates, not a reproduction of kernel timings.
+
+### Read-only history API
+
+- `GET /api/history/status`: recording state, configuration, row count, date
+  bounds, dropped samples, and queued record count.
+- `GET /api/history/system?seconds=3600&max_points=360`: bounded time-bucket
+  aggregates; optional `end` is a Unix timestamp in seconds. Range 60 seconds
+  to 30 days; 1–720 buckets. Returns 503 when storage is unavailable or too busy.
+  Neither history API accepts write/delete commands or arbitrary file paths.
 
 ## Local security boundary
 
@@ -98,8 +194,8 @@ Use the provided single-worker launcher; do not run multiple Uvicorn workers.
   privilege separation/sandbox for the native helper is implemented; local
   processes can query the API. Do not expose it on a LAN, use a reverse proxy,
   or open it to the Internet.
-- There is no AI connection, arbitrary command execution API, automated
-  remediation, credential collection or remote telemetry in this release.
+- History is stored locally; no history uploads, credentials, AI connection,
+  arbitrary command execution API, automated remediation, or remote telemetry.
 
 ## Tests
 
@@ -107,13 +203,18 @@ Use the provided single-worker launcher; do not run multiple Uvicorn workers.
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
 node --check script.js
-node --test tests/frontend.test.cjs
+node --check history.js
+node --test tests/*.test.cjs
 ```
 
 Python unit/API tests cover counters, process identity, snapshot concurrency,
 unavailable samples, loopback/Host restrictions and native helper error handling
-with simulated data. Node.js tests cover missing values, duplicate samples,
-collection timestamps, 64-bit thread IDs and permission cooldown.
+with simulated data. History tests cover persistence across app restarts,
+private SQLite/WAL storage, allowlisted metrics, bounded ranges, nulls, peak
+aggregation, retention/row cap, concurrent reads, storage failure recovery, and
+queue backpressure. Node.js tests cover missing values, duplicate samples,
+collection timestamps, 64-bit thread IDs, permission cooldown, chart gaps,
+replay controls and no-data states.
 The live native helper test requires macOS and the compiled helper; elsewhere
 it is skipped. GitHub Actions checks Linux and macOS (native compilation on
 macOS). These checks do not replace a long-duration macOS performance test.
@@ -121,7 +222,7 @@ macOS). These checks do not replace a long-duration macOS performance test.
 
 ## Roadmap
 
-- v0.3: persistent SQLite history, configurable retention and replay
+- v0.3: persistent SQLite history, configurable retention and replay (implemented)
 - v0.4: advanced memory/VM region and network analysis
 - v0.5: anomaly detection and correlated diagnostics
 - v0.6: optional read-only AI diagnosis, bounded execution and audit records

@@ -19,6 +19,7 @@
         <h1>Inside My Computer</h1>
         <p class="description">Real-time CPU & Memory Monitor</p>
         <p id="status" role="status">接続中...</p>
+        <a class="history-jump" href="#persistent-history">保存履歴を見る ↓</a>
       </header>
 
       <!-- ========================================
@@ -325,9 +326,78 @@
         <p class="description">Process CPU usage · Last 60 samples</p>
       </section>
 
+      <section class="card persistent-history" id="persistent-history">
+        <div class="recorded-header">
+          <div>
+            <h2>Recorded History</h2>
+            <p id="recorded-storage-status" class="description" role="status">保存状態を確認中…</p>
+          </div>
+          <span id="recorded-state" class="recorded-state">確認中</span>
+        </div>
+        <div class="recorded-controls">
+          <label>表示期間
+            <select id="recorded-range">
+              <option value="900">15分</option>
+              <option value="3600" selected>1時間</option>
+              <option value="21600">6時間</option>
+              <option value="86400">24時間</option>
+              <option value="604800">7日</option>
+              <option value="2592000">30日</option>
+            </select>
+          </label>
+          <label>終了時刻（空欄：現在）
+            <input id="recorded-end" type="datetime-local" />
+          </label>
+          <button type="button" id="recorded-latest" class="recorded-button">現在へ</button>
+          <button type="button" id="recorded-refresh" class="recorded-button">履歴を取得</button>
+        </div>
+        <p id="recorded-result" class="description" role="status">保存履歴を取得中…</p>
+
+        <div class="recorded-chart">
+          <h3>CPU / Memory / Swap</h3>
+          <div class="recorded-legend">
+            <span style="color:#50b5ff">● CPU</span>
+            <span style="color:#a78bfa">● RAM</span>
+            <span style="color:#fbbf24">● Swap</span>
+          </div>
+          <canvas id="recorded-usage-chart" role="img" aria-label="保存履歴のCPU・メモリ・スワップ使用率"></canvas>
+        </div>
+        <div class="recorded-chart">
+          <h3>Disk & Network I/O (MiB/s)</h3>
+          <div class="recorded-legend">
+            <span style="color:#50b5ff">● Disk Read</span>
+            <span style="color:#34d399">● Disk Write</span>
+            <span style="color:#fbbf24">● Receive</span>
+            <span style="color:#fb7185">● Send</span>
+          </div>
+          <canvas id="recorded-io-chart" role="img" aria-label="保存履歴のディスク・ネットワーク速度"></canvas>
+        </div>
+
+        <div class="recorded-replay">
+          <label for="recorded-slider">時間を指定・再生</label>
+          <div class="recorded-replay-controls">
+            <button id="recorded-play" class="recorded-button" type="button" disabled>▶ 再生</button>
+            <input id="recorded-slider" type="range" min="0" max="0" step="1" value="0" disabled />
+          </div>
+          <p id="recorded-point-time" class="description">データなし</p>
+          <div class="recorded-metrics">
+            <div><span>CPU 平均 / 最大</span><strong id="recorded-cpu">N/A</strong></div>
+            <div><span>RAM 平均 / 最大</span><strong id="recorded-memory">N/A</strong></div>
+            <div><span>Swap 平均</span><strong id="recorded-swap">N/A</strong></div>
+            <div><span>Memory Pressure (区間内最大)</span><strong id="recorded-pressure">N/A</strong></div>
+            <div><span>Disk R / W (MiB/s)</span><strong id="recorded-disk">N/A</strong></div>
+            <div><span>Network Rx / Tx (MiB/s)</span><strong id="recorded-network">N/A</strong></div>
+            <div><span>Swap In / Out (MiB/s)</span><strong id="recorded-swap-io">N/A</strong></div>
+            <div><span>区間内サンプル数</span><strong id="recorded-count">0</strong></div>
+          </div>
+          <p class="description">線は保存サンプルの区間平均、空白は欠測。再生は1区間あたり0.4秒で進み、実時間の再現ではありません。</p>
+        </div>
+      </section>
+
     </main>
 
     <!-- 外部JavaScript -->
     <script src="/script.js"></script>
+    <script src="/history.js"></script>
   </body>
 </html>

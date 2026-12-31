@@ -37,4 +37,5 @@ jobs:
       - name: Frontend tests
         run: |
           node --check script.js
-          node --test tests/frontend.test.cjs
+          node --check history.js
+          node --test tests/*.test.cjs

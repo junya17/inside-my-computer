@@ -13,6 +13,7 @@ from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sampler import Sampler, SnapshotUnavailable
+from history import HistoryConfig, HistoryRecorder, HistoryUnavailable, MAX_RANGE_SECONDS, MAX_POINTS
 
 
 # ========================================
@@ -28,18 +29,29 @@ NATIVE_HELPER_SLOTS = BoundedSemaphore(2)
 @asynccontextmanager
 async def lifespan(app):
     reset_counters()
+    try:
+        history = HistoryRecorder(HistoryConfig.from_env())
+    except (ValueError, OSError):
+        logger.exception("Invalid history configuration; live monitoring continues")
+        history = HistoryRecorder(HistoryConfig(enabled=False),
+                                  configuration_error="Invalid history configuration")
+    app.state.history = history
+    history.start()
     sampler = Sampler({
         "system": (SYSTEM_INTERVAL, collect_system_info),
         "processes": (PROCESS_INTERVAL, collect_processes),
-    })
+    }, on_snapshot=history.submit)
     app.state.sampler = sampler
-    sampler.start()
     try:
+        sampler.start()
         yield
     finally:
-        sampler.stop()
+        try:
+            sampler.stop()
+        finally:
+            history.stop()
 
-app = FastAPI(title="Inside My Computer", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Inside My Computer", version="0.3.0", lifespan=lifespan)
 # Restrict the Host header to prevent DNS-rebinding access to local telemetry.
 # The default launcher also binds strictly to IPv4 loopback.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -340,6 +352,38 @@ def get_javascript():
         BASE_DIR / "script.js",
         media_type="text/javascript",
     )
+
+
+@app.get("/history.js")
+def get_history_javascript():
+    return FileResponse(BASE_DIR / "history.js", media_type="text/javascript")
+
+
+def history_recorder():
+    recorder = getattr(app.state, "history", None)
+    if recorder is None:
+        raise HTTPException(status_code=503, detail="History not initialized")
+    return recorder
+
+
+@app.get("/api/history/status")
+def history_status():
+    return history_recorder().status()
+
+
+@app.get("/api/history/system")
+def history_system(
+    seconds: int = Query(default=3600, ge=60, le=MAX_RANGE_SECONDS),
+    end: float | None = Query(default=None, ge=0, le=253402300799),
+    max_points: int = Query(default=360, ge=1, le=MAX_POINTS),
+):
+    end = time.time() if end is None else end
+    if not math.isfinite(end):
+        raise HTTPException(status_code=422, detail="Invalid history end time")
+    try:
+        return history_recorder().window(start=end - seconds, end=end, max_points=max_points)
+    except HistoryUnavailable:
+        raise HTTPException(status_code=503, detail="History unavailable")
 
 
 # ========================================

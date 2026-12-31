@@ -90,6 +90,12 @@ h1 {
   margin-top: 20px;
 }
 
+/* Keep all chart surfaces inside the content box, even if an old script sets a pixel width. */
+canvas {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 /* CPU・RAMの履歴 */
 #history-chart {
   display: block;

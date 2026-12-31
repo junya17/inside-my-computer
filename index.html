@@ -506,6 +506,37 @@
         <p class="description">IPv4/IPv6のTCP・UDPソケット情報。送受信速度は未取得（LiveのNetwork I/Oはシステム全体）。通信内容・DNS逆引き・履歴保存は行いません。</p>
       </section>
 
+      <section class="card history analysis-panel" id="security-review">
+        <h2>Security Monitor</h2>
+        <p class="description">観測された変化を確認するための候補。悪意・侵害の判定ではありません。</p>
+        <div class="analysis-controls">
+          <button id="review-process-live" class="recorded-button" type="button" aria-pressed="false">全体のプロセス観測 OFF</button>
+          <button id="review-network-live" class="recorded-button" type="button" aria-pressed="false" disabled>選択PIDの通信観測 OFF</button>
+          <button id="review-clear" class="recorded-button" type="button">履歴を消去</button>
+        </div>
+        <p id="review-process-status" class="description" role="status">プロセス観測待ち</p>
+        <p id="review-network-status" class="description" role="status">プロセスを選択してください</p>
+        <div class="recorded-metrics analysis-overview">
+          <div><span>プロセス観測数</span><strong id="review-process-count">—</strong></div>
+          <div><span>確認候補（履歴）</span><strong id="review-candidate-count">0</strong></div>
+          <div><span>グローバル通信先（今回）</span><strong id="review-remote-count">—</strong></div>
+          <div><span>非ループバックListen（今回）</span><strong id="review-listen-count">—</strong></div>
+        </div>
+        <h3>現在の通信観測対象</h3>
+        <div class="table-wrapper analysis-table">
+          <table><thead><tr><th>観測種別</th><th>Protocol</th><th>Endpoint</th><th>Scope</th></tr></thead><tbody id="review-network-table"></tbody></table>
+        </div>
+        <h3>観測イベント</h3>
+        <div class="analysis-controls">
+          <label>表示条件<select id="review-filter"><option value="all">すべて</option><option value="candidate">確認候補のみ</option><option value="process">プロセス</option><option value="network">通信</option></select></label>
+          <span id="review-event-count" class="description">0 / 200 件</span>
+        </div>
+        <div class="table-wrapper analysis-table">
+          <table><thead><tr><th>観測時刻</th><th>種別</th><th>PID</th><th>プロセス作成時刻</th><th>根拠</th></tr></thead><tbody id="review-event-table"></tbody></table>
+        </div>
+        <p class="description">5秒間隔、初回は基準値。通常のプロセス起動・名称変更・親変更・通信も検出し得ます。通信は選択PIDのみ。非ループバックのTCP待受は外部から接続可能であることを証明しません。グローバルIPとの通信方向・内容・危険性は判定しません。欠測・部分取得・15秒超の間隔で比較をリセット。最大200件、ブラウザ内メモリのみ。遮断・終了・外部照会は行いません。</p>
+      </section>
+
       <section class="card" id="process-tree">
         <h2>Process Tree &amp; Lifecycle</h2>
         <p id="tree-status" class="description" role="status">初回サンプルを取得中…</p>
@@ -660,6 +691,7 @@
     <script src="/analysis.js"></script>
     <script src="/syscall.js"></script>
     <script src="/growth.js"></script>
+    <script src="/security_review.js"></script>
     <script src="/process_tree.js"></script>
   </body>
 </html>

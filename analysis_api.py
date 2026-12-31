@@ -319,3 +319,14 @@ def process_growth(pid: int, create_time: float = Query(gt=0)):
         raise HTTPException(403, "OS access restricted")
     except (ValueError, TypeError, KeyError, OverflowError):
         raise HTTPException(502, "Invalid growth observation")
+
+
+@router.get("/{pid}/review-network")
+def review_network_snapshot(pid: int, create_time: float = Query(gt=0)):
+    from security_review import review_network
+
+    return inspect_selected(
+        pid, create_time, [sys.executable, str(NETWORK_HELPER), str(pid)],
+        lambda data: review_network(parse_sockets(data)),
+        include_name=False, include_monotonic=True,
+    )

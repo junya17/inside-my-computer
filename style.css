@@ -636,3 +636,7 @@ button.graph-node:hover { background: #2d4057; border-color: #80a5d5; }
 .growth-bars span { flex:1 1 0; min-width:0; background:#60a5fa; border-radius:2px 2px 0 0; }
 #growth-fd-bars span { background:#34d399; }
 .growth-bars span.missing { background:#64748b; }
+
+.review-candidate { color:#fbbf24; font-weight:600; }
+.review-observed { color:#9fb3c5; }
+#review-event-table td:last-child { white-space:normal; overflow-wrap:anywhere; }

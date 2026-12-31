@@ -2,7 +2,7 @@
 
 A macOS system analysis tool built with C, Python, and JavaScript.
 
-**Status: v0.3.0 Persistent Monitoring — experimental, local-only.**
+**Status: v0.4.0 Memory & Network Analysis — experimental, local-only.**
 
 ## What it does
 
@@ -10,6 +10,8 @@ A macOS system analysis tool built with C, Python, and JavaScript.
 - Top 10 processes by CPU or RSS
 - Process Inspector: CPU time, RSS, VMS, status and OS thread count
 - Native macOS thread inspection using libproc, per-thread CPU and state timelines
+- Selected-process VM region metadata, permission breakdown and page statistics
+- Selected-process IPv4/IPv6 TCP/UDP sockets with local/remote endpoints and state
 - Bounded live history, server-side monotonic sampling timestamps, automatic recovery from transient sampling failures
 - Local SQLite/WAL recording of system metrics, retention limits, historical charts and replay
 
@@ -29,7 +31,7 @@ Latest live snapshots             bounded history queue
       v                                    v
 FastAPI read-only API  <---------- SQLite / WAL
       |     ^
-      |     C / libproc helper (selected PID on demand)
+      |     C / libproc helpers + psutil socket helper (selected PID on demand)
       v
 JavaScript / Canvas: live monitor + historical replay
 ```
@@ -54,14 +56,15 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 clang -std=c11 -Wall -Wextra native/libproc_threads_json.c -o native/libproc_threads_json
+clang -std=c11 -Wall -Wextra native/libproc_regions_json.c -o native/libproc_regions_json
 python app.py
 ```
 
 Open **http://127.0.0.1:8000**. Press Ctrl+C in the terminal to stop both the
 server and sampler. Rebuild the native helper after updating the source (v0.2
 distinguishes helper permission errors, missing processes and other failures).
-If a helper cannot be built, the main metrics remain available but native thread
-inspection is unavailable.
+If a helper cannot be built, the main metrics remain available but the relevant
+native Thread or Memory Map Inspector is unavailable.
 
 Use the provided single-worker launcher; do not run multiple Uvicorn workers.
 
@@ -155,12 +158,14 @@ sidecars are excluded from Git.
 
 ### Recorded History panel
 
-Open **保存履歴を見る** from the dashboard. Choose 15 minutes to 30 days and
+Open **保存履歴を見る** from the dashboard. Choose 1 minute to 30 days and
 optionally set a local end time. Click **履歴を取得** to refresh the historical
 view. Use the slider or replay button to inspect a time bucket. The storage
 badge shows the actual recorder state; the count is refreshed periodically.
 
-History queries return at most 720 time buckets (360 in this UI); each contains
+History queries return at most 720 time buckets (360 in this UI). The bucket
+width is at least the configured recording interval (v0.4); slight scheduling
+delays can still produce genuine empty buckets. Each contains
 a recorded sample count, mean of available numeric observations, CPU/RAM maxima,
 and the highest observed Memory Pressure state. Empty buckets and unavailable
 metrics are null/gaps, not zeros. Averages are not duration-weighted; maxima
@@ -180,15 +185,83 @@ aggregates, not a reproduction of kernel timings.
   to 30 days; 1–720 buckets. Returns 503 when storage is unavailable or too busy.
   Neither history API accepts write/delete commands or arbitrary file paths.
 
+## Memory & Network Analysis (v0.4)
+
+Choose a row in Top Processes, or enter a PID using **PID指定**.
+**監視サーバー自身** selects the running FastAPI process, which is a convenient
+first inspection target. Then use the Memory Map or Network Inspector links.
+The inspectors collect only after clicking the corresponding acquisition
+button; a process selection alone does not trigger the new expensive queries.
+
+### Memory Map Inspector
+
+- The C helper calls macOS libproc `PROC_PIDREGIONINFO` with a validated PID
+  and virtual address cursor. It collects region metadata only: start and
+  exclusive end, mapped size, current and maximum R/W/X protection, OS VM tag
+  and share mode, resident, dirty, swapped-out, private and shared page counts.
+- The page contains up to 128 regions in address order (API maximum 512).
+  **次へ** continues at the returned cursor and **前へ** re-queries the previous
+  cursor. The map can change between calls or during a page; this is not an
+  atomic dump. The address-order strip omits unmapped gaps; its widths are
+  proportional only to the observed mapped sizes. The permission chart and
+  totals are for the current page, not the entire process.
+- 64-bit addresses and byte lengths are decimal/hex strings on the wire to
+  preserve precision. Current R/W/X protection is distinct from maximum
+  allowed protection. A W+X mapping is not by itself proof of a vulnerability.
+  VM tag numbers and share-mode values are OS-reported (unknown modes are
+  preserved); the page counts can duplicate shared physical pages. The host
+  page size is reported separately; it is not assumed to be the target
+  mapping's page size. Swapped-out pages are an OS counter, not proof of
+  physical disk writes.
+- No memory contents, memory modification, task attachment, file paths or
+  privilege elevation. Enumeration is limited, can be incomplete, and may be
+  denied by macOS. Do not run as root to bypass restrictions.
+
+### Network Inspector
+
+A separate timeout-bounded Python subprocess uses `psutil.Process.net_connections(kind="inet")`
+to report IPv4/IPv6 TCP and UDP socket metadata. It reports the OS-visible
+local/remote endpoints, protocol, TCP state, and FD where available. The API
+returns up to 512 socket records and marks a partial list; the OS may omit
+records or deny access. An empty list means no sockets were reported, not proof
+of no network activity. UNIX sockets are excluded. No reverse DNS lookups,
+connections to those endpoints, packet capture, or content inspection.
+
+**This version does not measure per-process transferred bytes or throughput.**
+The existing live Network I/O and recorded I/O remain whole-system counters.
+Address/port information is sensitive; the two inspectors do not persist
+process-level observations in SQLite and responses are not cached.
+
+### Read-only analysis APIs
+
+- `GET /api/processes/{pid}/regions?create_time=...&cursor=0x0&limit=128`
+  returns mapped regions, page-only totals and a continuation cursor or an
+  explicit stop reason. Pass a cursor returned by the previous page.
+- `GET /api/processes/{pid}/network?create_time=...` returns current socket
+  metadata and a flag indicating byte counters are unavailable.
+- Both require the creation timestamp from the process list or detail API.
+  The backend verifies PID identity before and after the helper invocation.
+  A changed identity returns 409, a missing process 404, restricted access
+  403, missing/busy helper 503, timeout 504. A failed query is not a zero
+  observation. Two concurrent analysis subprocesses are allowed with a
+  five-second timeout per subprocess.
+
+Implementation references: Apple XNU
+[proc_info.h](https://github.com/apple/darwin-xnu/blob/main/bsd/sys/proc_info.h),
+[proc_info.c](https://github.com/apple/darwin-xnu/blob/main/bsd/kern/proc_info.c),
+and [psutil documentation](https://psutil.readthedocs.io/stable/).
+
 ## Local security boundary
 
 - The launcher binds to IPv4 loopback (`127.0.0.1`) and disables proxy headers.
   The app rejects non-loopback clients and unexpected Host headers (a defense
   against browser DNS rebinding). API responses are marked `Cache-Control:
   no-store`; cross-origin access is not enabled.
-- The native helper receives only a validated integer PID; it is run without a
-  shell, with at most two simultaneous invocations and a five-second timeout.
-  Permission-denied requests cool down for 30 seconds in the dashboard.
+- Native helpers receive validated integers/address cursors only; they run without a
+  shell and with five-second timeouts. At most two thread-helper and two
+  analysis-helper invocations can run concurrently.
+  Thread permission-denied polling cools down for 30 seconds; the VM and
+  network inspectors are manual, not continuously polled.
 - Run as a normal user, not root. macOS may restrict information about other
   processes. Process metadata is sensitive. Neither authentication nor a
   privilege separation/sandbox for the native helper is implemented; local
@@ -204,6 +277,7 @@ python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
 node --check script.js
 node --check history.js
+node --check analysis.js
 node --test tests/*.test.cjs
 ```
 
@@ -214,16 +288,18 @@ private SQLite/WAL storage, allowlisted metrics, bounded ranges, nulls, peak
 aggregation, retention/row cap, concurrent reads, storage failure recovery, and
 queue backpressure. Node.js tests cover missing values, duplicate samples,
 collection timestamps, 64-bit thread IDs, permission cooldown, chart gaps,
-replay controls and no-data states.
-The live native helper test requires macOS and the compiled helper; elsewhere
-it is skipped. GitHub Actions checks Linux and macOS (native compilation on
+replay controls and no-data states. Analysis tests exercise exact addresses,
+region validation and pagination, PID identity, error/permission handling,
+bounded socket output, a live local listener, and stale frontend responses.
+The live native helper tests require macOS and both compiled helpers; elsewhere
+they are skipped. GitHub Actions checks Linux and macOS (native compilation on
 macOS). These checks do not replace a long-duration macOS performance test.
 `cpu_test.py` remains a manual CPU workload generator, not a unit test.
 
 ## Roadmap
 
 - v0.3: persistent SQLite history, configurable retention and replay (implemented)
-- v0.4: advanced memory/VM region and network analysis
+- v0.4: VM region metadata and per-process socket inspection (implemented; per-process throughput deferred)
 - v0.5: anomaly detection and correlated diagnostics
 - v0.6: optional read-only AI diagnosis, bounded execution and audit records
 

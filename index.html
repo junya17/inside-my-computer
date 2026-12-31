@@ -162,6 +162,13 @@
           <button id="sort-rss" class="sort-button" type="button">RSS順</button>
         </div>
 
+        <div class="analysis-controls pid-lookup">
+          <label for="analysis-pid-input">PID指定</label>
+          <input id="analysis-pid-input" type="number" min="1" max="2147483647" step="1" placeholder="PID" />
+          <button id="analysis-pid-find" type="button" class="recorded-button">選択</button>
+          <button id="analysis-self" type="button" class="recorded-button">監視サーバー自身</button>
+          <span id="analysis-pid-status" role="status" class="description"></span>
+        </div>
         <p class="description">CPU使用率またはRSS使用量の上位10プロセス</p>
 
         <!-- 横幅が足りない場合はスクロール -->
@@ -229,6 +236,8 @@
             <strong id="inspector-system-time">-- s</strong>
           </div>
         </div>
+        <a class="history-jump" href="#memory-map-inspector">Memory Map ↓</a>
+        <a class="history-jump" href="#network-inspector">Network ↓</a>
       </section>
 
       <!-- ========================================
@@ -326,6 +335,80 @@
         <p class="description">Process CPU usage · Last 60 samples</p>
       </section>
 
+      <section class="card history analysis-panel" id="memory-map-inspector">
+        <div class="recorded-header">
+          <div>
+            <h2>Memory Map Inspector</h2>
+            <p class="description" id="regions-status" role="status">プロセスを選択してください</p>
+          </div>
+        </div>
+        <div class="analysis-controls">
+          <button type="button" id="regions-load" class="recorded-button" disabled>領域を取得</button>
+          <button type="button" id="regions-prev" class="recorded-button" disabled>← 前へ</button>
+          <button type="button" id="regions-next" class="recorded-button" disabled>次へ →</button>
+          <label>表示条件
+            <select id="regions-filter">
+              <option value="all">すべて</option>
+              <option value="read">Read (r)</option>
+              <option value="write">Write (w)</option>
+              <option value="exec">Execute (x)</option>
+              <option value="wx">Write + Execute</option>
+            </select>
+          </label>
+        </div>
+        <div class="recorded-metrics analysis-overview">
+          <div><span>領域数（今回）</span><strong id="regions-count">—</strong></div>
+          <div><span>Mapped size（今回）</span><strong id="regions-mapped">—</strong></div>
+          <div><span>Resident pages 合計</span><strong id="regions-resident">—</strong></div>
+          <div><span>Swapped-out pages 合計</span><strong id="regions-swapped">—</strong></div>
+          <div><span>Host page size</span><strong id="regions-page-size">—</strong></div>
+        </div>
+        <h3>Address order · アドレス順（未割当ギャップ省略）</h3>
+        <div id="regions-address-bar" class="permission-bar" role="img" aria-label="仮想メモリ領域のアドレス順マップ"></div>
+        <h3>Protection breakdown · 今回取得した範囲</h3>
+        <div id="regions-permission-bar" class="permission-bar" role="img" aria-label="仮想メモリ領域のサイズ別保護権限"></div>
+        <div id="regions-permission-legend" class="recorded-legend"></div>
+        <p id="regions-page-label" class="description">仮想アドレス・権限・タグ・ページ数。マップは非原子的な観測です。</p>
+        <div class="table-wrapper analysis-table">
+          <table>
+            <thead><tr>
+              <th>Start</th><th>End (exclusive)</th><th>Size</th><th>R/W/X</th><th>Max</th>
+              <th>Resident</th><th>Swapped</th><th>Dirty</th><th>Private/Shared</th><th>Tag</th><th>Share mode</th>
+            </tr></thead>
+            <tbody id="regions-table"></tbody>
+          </table>
+        </div>
+        <p class="description">1回128領域、アドレス順。ページ数はOSの報告値で共有ページを重複計上する場合があります。内容やファイルパスは読み取りません。</p>
+      </section>
+
+      <section class="card history analysis-panel" id="network-inspector">
+        <h2>Network Inspector</h2>
+        <p id="network-status" class="description" role="status">プロセスを選択してください</p>
+        <div class="analysis-controls">
+          <button type="button" id="network-load" class="recorded-button" disabled>通信ソケットを取得</button>
+          <label>表示条件
+            <select id="network-filter">
+              <option value="all">すべて</option><option value="TCP">TCP</option>
+              <option value="UDP">UDP</option><option value="LISTEN">Listen</option>
+              <option value="ESTABLISHED">Established</option>
+            </select>
+          </label>
+        </div>
+        <div class="recorded-metrics analysis-overview">
+          <div><span>取得済み / OS列挙</span><strong id="network-count">—</strong></div>
+          <div><span>TCP / UDP</span><strong id="network-protocols">—</strong></div>
+          <div><span>Listen</span><strong id="network-listening">—</strong></div>
+          <div><span>Established</span><strong id="network-established">—</strong></div>
+        </div>
+        <div class="table-wrapper analysis-table">
+          <table>
+            <thead><tr><th>Family</th><th>Protocol</th><th>Local endpoint</th><th>Remote endpoint</th><th>State</th><th>FD</th></tr></thead>
+            <tbody id="network-table"></tbody>
+          </table>
+        </div>
+        <p class="description">IPv4/IPv6のTCP・UDPソケット情報。送受信速度は未取得（LiveのNetwork I/Oはシステム全体）。通信内容・DNS逆引き・履歴保存は行いません。</p>
+      </section>
+
       <section class="card persistent-history" id="persistent-history">
         <div class="recorded-header">
           <div>
@@ -337,6 +420,8 @@
         <div class="recorded-controls">
           <label>表示期間
             <select id="recorded-range">
+              <option value="60">1分</option>
+              <option value="300">5分</option>
               <option value="900">15分</option>
               <option value="3600" selected>1時間</option>
               <option value="21600">6時間</option>
@@ -399,5 +484,6 @@
     <!-- 外部JavaScript -->
     <script src="/script.js"></script>
     <script src="/history.js"></script>
+    <script src="/analysis.js"></script>
   </body>
 </html>

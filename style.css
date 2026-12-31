@@ -498,3 +498,29 @@ td:first-child {
     .recorded-controls input, .recorded-controls select { width: 100%; }
     .recorded-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Selected-process analysis. Tables are intentionally scrollable and bounded. */
+.analysis-panel { min-width: 0; }
+.analysis-panel h3 { font-size: 14px; }
+.analysis-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 10px 0; }
+.analysis-controls label { display: grid; gap: 5px; font-size: 13px; color: #c2cbd9; }
+.analysis-controls input, .analysis-controls select {
+    box-sizing: border-box; min-height: 36px; background: #10141b;
+    color: #f4f6fa; padding: 7px 9px; border: 1px solid #465367; border-radius: 6px;
+    color-scheme: dark; font: inherit; font-size: 13px;
+}
+.pid-lookup { align-items: center; }
+.pid-lookup input { width: 125px; }
+.analysis-overview { margin-top: 14px; }
+.analysis-table { max-height: 370px; overflow: auto; margin-top: 12px; }
+.analysis-table table { width: max-content; min-width: 100%; }
+.analysis-table th, .analysis-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.analysis-table th { position: sticky; top: 0; background: #1c2430; z-index: 1; }
+.analysis-table .address-cell { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; }
+.permission-bar { height: 13px; display: flex; overflow: hidden; background: #374151; border-radius: 4px; margin: 10px 0; }
+.permission-bar > span { height: 100%; flex-shrink: 0; }
+.analysis-panel .recorded-legend > span { display: inline-flex; align-items: center; gap: 4px; }
+.analysis-panel .recorded-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+.protection-text { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: bold; }
+#regions-table tr[data-wx="true"] { background: rgba(251,191,36,.07); }
+.card .history-jump + .history-jump { margin-left: 14px; }

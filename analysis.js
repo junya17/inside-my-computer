@@ -13,6 +13,16 @@ let networkData = null;
 let networkRequest = 0;
 let networkBusy = false;
 let pidRequest = 0;
+let fdData = null;
+let fdBusy = false;
+let fdRequest = 0;
+let fdLive = false;
+let fdHistory = [];
+let fdPage = 0;
+const FD_PAGE_SIZE = 128;
+const FD_HISTORY_LIMIT = 120;
+const FD_COLORS = {VNODE:"#60a5fa", SOCKET:"#34d399", PIPE:"#fbbf24", KQUEUE:"#a78bfa",
+  PSHM:"#22d3ee", PSEM:"#fb923c", FSEVENTS:"#f472b6", ATALK:"#94a3b8", NETPOLICY:"#c084fc", CHANNEL:"#2dd4bf", NEXUS:"#818cf8", UNKNOWN:"#64748b"};
 
 function bytesLabel(value) {
   try {
@@ -166,9 +176,15 @@ function renderNetworkRows() {
   const tbody = element("network-table");
   if (!tbody) return;
   tbody.replaceChildren();
-  if (!networkData) return;
+  if (!networkData) { setText("network-fd-note", ""); return; }
   const filter = element("network-filter")?.value || "all";
-  for (const item of networkData.sockets.filter(s => socketMatches(s, filter))) {
+  const rawFd = element("network-fd-filter")?.value ?? "";
+  const fd = rawFd === "" ? null : Number(rawFd);
+  const matches = networkData.sockets.filter(s => socketMatches(s, filter) &&
+    (fd === null || s.fd === fd));
+  setText("network-fd-note", fd === null ? "" : "FD " + fd + " · 表示 " + matches.length +
+    " 件。別時刻の観測なのでFD再利用の可能性あり。未一致は非INET・未取得・終了などの可能性。");
+  for (const item of matches) {
     tbody.appendChild(rowFor([item.family, item.protocol, addressLabel(item.local),
       addressLabel(item.remote), item.state, item.fd], [2, 3]));
   }
@@ -189,6 +205,8 @@ function updateAnalysisButtons() {
   setAnalysisButton("regions-prev", !selected || regionBusy || !regionBack.length);
   setAnalysisButton("regions-next", !selected || regionBusy || !regionData?.next_cursor);
   setAnalysisButton("network-load", !selected || networkBusy);
+  setAnalysisButton("fd-load", !selected || fdBusy);
+  setAnalysisButton("fd-live", !selected);
 }
 
 function resetAnalysisSelection() {
@@ -200,6 +218,17 @@ function resetAnalysisSelection() {
   regionData = null;
   regionBack = [];
   networkData = null;
+  fdRequest++;
+  fdBusy = false;
+  fdData = null;
+  fdHistory = [];
+  fdPage = 0;
+  setFdLive(false);
+  const fdFilter = element("network-fd-filter");
+  if (fdFilter) fdFilter.value = "";
+  setText("fd-status", selectedLabel(selectionSnapshot()));
+  renderFdSummary();
+  renderFdHistory();
   setText("analysis-pid-status", "");
   const label = selectedLabel(selectionSnapshot());
   setText("regions-status", label);
@@ -277,6 +306,143 @@ async function loadNetwork() {
   }
 }
 
+// Record aggregate counts only; never retain FD numbers, IPs or process names in history.
+function fdHistoryPoint(data, time = Date.now()/1000) {
+  const complete = data && !data.possibly_truncated && Number.isInteger(data.fd_count);
+  return {sampled_at: data?.sampled_at ?? time, count: complete ? data.fd_count : null,
+    vnode: complete ? data.type_counts.VNODE ?? 0 : null,
+    socket: complete ? data.type_counts.SOCKET ?? 0 : null,
+    pipe: complete ? data.type_counts.PIPE ?? 0 : null};
+}
+
+function recordFdHistory(data) {
+  fdHistory.push(fdHistoryPoint(data));
+  if (fdHistory.length > FD_HISTORY_LIMIT) fdHistory.shift();
+  renderFdHistory();
+}
+
+function renderFdHistory() {
+  const valid = fdHistory.filter(p => p.count !== null);
+  const max = Math.max(1, ...valid.map(p => p.count));
+  setText("fd-history-summary", fdHistory.length + " / " + FD_HISTORY_LIMIT +
+    " 点 · 最大 " + (valid.length ? Math.max(...valid.map(p => p.count)) : "—") + " · 欠測 " +
+    (fdHistory.length - valid.length));
+  const bars = element("fd-history-bars");
+  bars?.replaceChildren();
+  if (bars) for (const point of fdHistory) {
+    const bar = document.createElement("span");
+    bar.style.height = point.count === null ? "4px" : Math.max(2, point.count/max*100) + "%";
+    if (point.count === null) bar.className = "missing";
+    bar.title = new Date(point.sampled_at*1000).toLocaleTimeString() + " · " + (point.count ?? "欠測");
+    bars.appendChild(bar);
+  }
+  bars?.setAttribute("aria-label", "FD使用数 " + fdHistory.map(p=>p.count ?? "欠測").join(", "));
+  const body = element("fd-history-table");
+  body?.replaceChildren();
+  if (body) for (const p of fdHistory.slice(-10).reverse()) {
+    body.appendChild(rowFor([new Date(p.sampled_at*1000).toLocaleTimeString(), p.count, p.vnode, p.socket, p.pipe]));
+  }
+}
+
+function renderFdRows() {
+  const body = element("fd-table");
+  if (!body) return;
+  body.replaceChildren();
+  const filter = element("fd-filter")?.value ?? "all";
+  const rows = (fdData?.descriptors ?? []).filter(p=>filter==="all" || filter===p.kind);
+  fdPage = Math.min(Math.max(0, fdPage), Math.max(0, Math.ceil(rows.length / FD_PAGE_SIZE)-1));
+  const start = fdPage * FD_PAGE_SIZE;
+  setText("fd-page", rows.length ? (start+1) + "–" + Math.min(start+FD_PAGE_SIZE, rows.length) + " / " + rows.length : "0 件");
+  setAnalysisButton("fd-prev", fdPage===0);
+  setAnalysisButton("fd-next", start+FD_PAGE_SIZE>=rows.length);
+  for (const p of rows.slice(start,start+FD_PAGE_SIZE)) {
+    const row = rowFor([p.fd, p.kind + " (" + p.type_code + ")", p.standard_slot, "—"]);
+    if (p.kind === "SOCKET") {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "recorded-button";
+      button.textContent = "通信照合";
+      button.addEventListener("click", () => inspectSocketFd(p.fd));
+      row.children[3].replaceChildren(button);
+    }
+    body.appendChild(row);
+  }
+}
+
+function renderFdSummary() {
+  const counts = fdData?.type_counts ?? {};
+  setText("fd-count", fdData ? (fdData.possibly_truncated ? "≥ " : "") + fdData.observed_count : "—");
+  for (const [id,kind] of [["fd-vnode","VNODE"],["fd-sockets","SOCKET"],["fd-pipes","PIPE"]]) {
+    setText(id, fdData ? (fdData.possibly_truncated ? "≥ " : "") + (counts[kind] ?? 0) : "—");
+  }
+  setText("fd-types", fdData ? Object.entries(counts).map(([k,v])=>k+" "+v).join(" · ") || "0 件" : "—");
+  const bar = element("fd-type-bar");
+  bar?.replaceChildren();
+  if (bar && fdData?.observed_count) for (const [kind,count] of Object.entries(counts)) {
+    const segment = document.createElement("span");
+    segment.style.width = (count/fdData.observed_count*100) + "%";
+    segment.style.backgroundColor = FD_COLORS[kind] || FD_COLORS.UNKNOWN;
+    segment.title = kind + " " + count;
+    bar.appendChild(segment);
+  }
+  renderFdRows();
+  updateAnalysisButtons();
+}
+
+function setFdLive(value) {
+  fdLive = value;
+  const button = element("fd-live");
+  if (button) {
+    button.textContent = "5秒記録 " + (value ? "ON" : "OFF");
+    button.setAttribute("aria-pressed", String(value));
+  }
+}
+
+async function loadFds() {
+  const selection = selectionSnapshot();
+  if (!selection || fdBusy) return;
+  const request = ++fdRequest;
+  fdBusy = true;
+  updateAnalysisButtons();
+  setText("fd-status", selectedLabel(selection) + " · 取得中…");
+  try {
+    const query = new URLSearchParams({create_time: String(selection.createTime)});
+    const response = await fetchApi("/api/processes/" + selection.pid + "/fds?" + query);
+    if (request !== fdRequest || !sameSelection(selection)) return;
+    if (!response.ok) throw new Error(analysisError(response.status));
+    const d = response.data;
+    if (d.pid !== selection.pid || d.create_time !== selection.createTime) throw new Error(analysisError(409));
+    fdData = d;
+    setText("fd-status", selectedLabel(selection) + " · " + new Date(d.sampled_at*1000).toLocaleTimeString() +
+      (d.possibly_truncated ? " · 上限に到達（総数不明）" : " · OS列挙分"));
+    recordFdHistory(d);
+    renderFdSummary();
+  } catch (error) {
+    if (request !== fdRequest || !sameSelection(selection)) return;
+    fdData = null;
+    setFdLive(false);
+    recordFdHistory(null);
+    setText("fd-status", selectedLabel(selection) + " · " + error.message);
+    renderFdSummary();
+  } finally {
+    if (request === fdRequest) {
+      fdBusy = false;
+      updateAnalysisButtons();
+    }
+  }
+}
+
+function inspectSocketFd(fd) {
+  const field = element("network-fd-filter");
+  if (!field) return;
+  field.value = String(fd);
+  const filter = element("network-filter");
+  if (filter) filter.value = "all";
+  renderNetworkRows();
+  loadNetwork();
+  element("network-inspector")?.scrollIntoView({block:"start"});
+}
+
 async function selectPid(self = false) {
   const request = ++pidRequest;
   setText("analysis-pid-status", "検索中…");
@@ -314,6 +480,17 @@ function initializeAnalysis() {
   element("regions-filter")?.addEventListener("change", renderRegionRows);
   element("network-load")?.addEventListener("click", loadNetwork);
   element("network-filter")?.addEventListener("change", renderNetworkRows);
+  element("network-fd-filter")?.addEventListener("input", renderNetworkRows);
+  element("fd-load")?.addEventListener("click", loadFds);
+  element("fd-filter")?.addEventListener("change", () => { fdPage=0; renderFdRows(); });
+  element("fd-prev")?.addEventListener("click", () => { fdPage--; renderFdRows(); });
+  element("fd-next")?.addEventListener("click", () => { fdPage++; renderFdRows(); });
+  element("fd-live")?.addEventListener("click", () => {
+    setFdLive(!fdLive);
+    if (fdLive) loadFds();
+  });
+  element("fd-clear-history")?.addEventListener("click", () => { fdHistory = []; renderFdHistory(); });
+  setInterval(() => { if (fdLive && !document.hidden) loadFds(); }, 5000);
   element("analysis-pid-find")?.addEventListener("click", () => selectPid(false));
   element("analysis-self")?.addEventListener("click", () => selectPid(true));
   element("analysis-pid-input")?.addEventListener("keydown", event => {

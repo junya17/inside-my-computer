@@ -15,7 +15,7 @@ class HistoryApiTests(unittest.IsolatedAsyncioTestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.now = time.time()
-        self.rec = HistoryRecorder(HistoryConfig(directory=Path(self.temp.name), interval_seconds=1))
+        self.rec = HistoryRecorder(HistoryConfig(directory=Path(self.temp.name), interval_seconds=5))
         self.rec.start()
         self.rec.submit("system", Snapshot({"cpu": 25, "memory": 50}, self.now - 5, 1))
         self.rec.stop()
@@ -45,6 +45,13 @@ class HistoryApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(data["points"]), 6)
         self.assertEqual(data["points"][-1]["cpu"], 25)
         self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    async def test_history_bucket_no_shorter_than_recording_cadence(self):
+        response = await self.client.get("/api/history/system", params={
+            "seconds": 60, "end": self.now, "max_points": 360})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["bucket_seconds"], 5)
+        self.assertEqual(len(response.json()["points"]), 12)
 
     async def test_history_request_bounds(self):
         for params in ({"seconds": 31 * 86400}, {"seconds": 1}, {"max_points": 721},

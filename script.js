@@ -867,6 +867,10 @@ async function updateSystem() {
 // プロセスの選択・RSS履歴
 // ========================================
 
+function notifyAnalysisSelection() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("imc-selection-changed"));
+}
+
 function selectProcess(process) {
   // PIDだけでなく作成時刻も比較する
   const changed =
@@ -905,6 +909,7 @@ function selectProcess(process) {
   setText("process-memory-label", `${process.name} - RSS Memory`);
 
   drawProcessMemoryChart();
+  if (changed) notifyAnalysisSelection();
 }
 
 function renderProcesses(processes) {
@@ -1066,6 +1071,7 @@ async function updateSelectedProcess() {
         selectedProcessPid = null;
         selectedProcessCreateTime = null;
         selectedProcessName = null;
+        notifyAnalysisSelection();
       }
 
       return;
@@ -1106,6 +1112,7 @@ async function updateSelectedProcess() {
       selectedProcessPid = null;
       selectedProcessCreateTime = null;
       selectedProcessName = null;
+      notifyAnalysisSelection();
 
       return;
     }

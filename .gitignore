@@ -10,6 +10,7 @@ __pycache__/
 
 # macOS native binary
 /native/libproc_threads_json
+/native/libproc_regions_json
 
 # Local backups and debug artifacts
 script.backup.js

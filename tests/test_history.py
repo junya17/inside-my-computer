@@ -232,3 +232,16 @@ class RecorderTests(unittest.TestCase):
         with patch.dict(os.environ, {"IMC_HISTORY_INTERVAL": "0"}):
             with self.assertRaises(ValueError):
                 HistoryConfig.from_env()
+
+
+class RecordingIntervalBucketTests(unittest.TestCase):
+    def test_minimum_bucket_matches_recorder_cadence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            now = time.time()
+            store = HistoryStore(HistoryConfig(directory=Path(directory), interval_seconds=5))
+            store.initialize(now=now)
+            store.write([record(now-10+i*5, 10) for i in range(2)], now=now)
+            data = store.window(start=now-60,end=now,max_points=360,min_bucket_seconds=5)
+            self.assertEqual(data["bucket_seconds"],5)
+            self.assertEqual(len(data["points"]),12)
+            self.assertEqual(data["sample_count"],2)

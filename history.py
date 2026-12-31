@@ -206,12 +206,13 @@ class HistoryStore:
                 FROM system_samples""").fetchone()
             return dict(row)
 
-    def window(self, *, start, end, max_points):
+    def window(self, *, start, end, max_points, min_bucket_seconds=1):
         if (not math.isfinite(start) or not math.isfinite(end)
                 or not 0 < end - start <= MAX_RANGE_SECONDS
-                or not 1 <= max_points <= MAX_POINTS):
+                or not 1 <= max_points <= MAX_POINTS
+                or not 1 <= min_bucket_seconds <= 300):
             raise ValueError("Invalid history range")
-        bucket_seconds = max(1, math.ceil((end - start) / max_points))
+        bucket_seconds = max(min_bucket_seconds, math.ceil((end - start) / max_points))
         bucket_count = math.ceil((end - start) / bucket_seconds)
         averages = ", ".join(f"ROUND(AVG({key}), 3) AS {key}" for key in FIELDS)
         with closing(self._connect(read_only=True)) as conn:
@@ -368,7 +369,7 @@ class HistoryRecorder:
         if not ready or not self._read_slots.acquire(blocking=False):
             raise HistoryUnavailable()
         try:
-            return self.store.window(**kwargs)
+            return self.store.window(**kwargs, min_bucket_seconds=self.config.interval_seconds)
         except (sqlite3.Error, OSError) as exc:
             raise HistoryUnavailable() from exc
         finally:

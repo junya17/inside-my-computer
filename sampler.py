@@ -1,7 +1,7 @@
 """Single-writer, bounded, in-memory metric snapshots.
 
 API handlers only read snapshots. No API request can advance a delta counter.
-Durable history belongs to a later release.
+An optional callback publishes successful snapshots to the history queue.
 """
 from dataclasses import dataclass
 import logging
@@ -25,8 +25,9 @@ class SnapshotUnavailable(Exception):
 
 class Sampler:
     def __init__(self, collectors: dict[str, tuple[float, Callable[[], Any]]],
-                 *, clock=time.monotonic, wall_clock=time.time):
+                 *, clock=time.monotonic, wall_clock=time.time, on_snapshot=None):
         self._collectors = collectors
+        self._on_snapshot = on_snapshot
         self._clock = clock
         self._wall_clock = wall_clock
         self._snapshots: dict[str, Snapshot] = {}
@@ -52,6 +53,11 @@ class Sampler:
         with self._lock:
             self._snapshots[name] = snapshot
             self._failed.discard(name)
+        if self._on_snapshot is not None:
+            try:
+                self._on_snapshot(name, snapshot)
+            except Exception:
+                logger.exception("Snapshot subscriber failed; live monitoring continues")
 
     def latest(self, name: str, *, max_age: float) -> Snapshot:
         with self._lock:

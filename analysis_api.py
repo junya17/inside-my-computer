@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent
 REGION_HELPER = ROOT / "native" / "libproc_regions_json"
 NETWORK_HELPER = ROOT / "network_snapshot.py"
 FD_HELPER = ROOT / "native" / "libproc_fds_json"
+SYSCALL_HELPER = ROOT / "native" / "libproc_syscalls_json"
 MAX_FDS = 4096
 FD_TYPES = {0: "ATALK", 1: "VNODE", 2: "SOCKET", 3: "PSHM",
             4: "PSEM", 5: "KQUEUE", 6: "PIPE", 7: "FSEVENTS",
@@ -190,6 +191,11 @@ def parse_fds(data):
             "type_counts": counts}
 
 
+def parse_syscalls(data):
+    return {"mach_calls": uint(data["mach_calls"]),
+            "unix_calls": uint(data["unix_calls"]), "counter_bits": 32}
+
+
 def run_helper(arguments):
     if not SLOTS.acquire(blocking=False):
         raise HTTPException(503, "Analysis helper busy")
@@ -213,7 +219,7 @@ def run_helper(arguments):
     return json.loads(result.stdout)
 
 
-def inspect_selected(pid, expected, arguments, parse, *, include_name=True):
+def inspect_selected(pid, expected, arguments, parse, *, include_name=True, include_monotonic=False):
     if not 0 < pid <= 2**31 - 1 or not math.isfinite(expected) or expected <= 0:
         raise HTTPException(400, "Invalid process identity")
     try:
@@ -223,13 +229,16 @@ def inspect_selected(pid, expected, arguments, parse, *, include_name=True):
             raise HTTPException(409, "Process identity changed")
         name = {"name": process.name()} if include_name else {}
         started = time.time()
+        mono = time.monotonic()
         data = run_helper(arguments)
+        sampled_ms = (mono + time.monotonic()) * 500
         if type(data["pid"]) is not int or data["pid"] != pid:
             raise ValueError("Helper PID mismatch")
         if psutil.Process(pid).create_time() != created:
             raise HTTPException(409, "Process identity changed")
         parsed = parse(data)
-        return {"pid": pid, **name, "create_time": created, "sampled_at": started, **parsed}
+        timing = {"sample_monotonic_ms": sampled_ms} if include_monotonic else {}
+        return {"pid": pid, **name, "create_time": created, "sampled_at": started, **timing, **parsed}
     except (psutil.NoSuchProcess, psutil.ZombieProcess):
         raise HTTPException(404, "Process not found")
     except psutil.AccessDenied:
@@ -257,3 +266,9 @@ def network_connections(pid: int, create_time: float = Query(gt=0)):
 def file_descriptors(pid: int, create_time: float = Query(gt=0)):
     return inspect_selected(pid, create_time, [str(FD_HELPER), str(pid)], parse_fds,
                             include_name=False)
+
+
+@router.get("/{pid}/syscalls")
+def system_calls(pid: int, create_time: float = Query(gt=0)):
+    return inspect_selected(pid, create_time, [str(SYSCALL_HELPER), str(pid)],
+                            parse_syscalls, include_name=False, include_monotonic=True)

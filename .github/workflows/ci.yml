@@ -35,6 +35,7 @@ jobs:
           clang -std=c11 -Wall -Wextra -Werror native/libproc_threads_json.c -o native/libproc_threads_json
           clang -std=c11 -Wall -Wextra -Werror native/libproc_regions_json.c -o native/libproc_regions_json
           clang -std=c11 -Wall -Wextra -Werror native/libproc_fds_json.c -o native/libproc_fds_json
+          clang -std=c11 -Wall -Wextra -Werror native/libproc_syscalls_json.c -o native/libproc_syscalls_json
       - name: Backend unit and API tests
         run: python -m unittest discover -s tests -v
       - name: Frontend tests
@@ -43,4 +44,5 @@ jobs:
           node --check history.js
           node --check analysis.js
           node --check process_tree.js
+          node --check syscall.js
           node --test tests/*.test.cjs

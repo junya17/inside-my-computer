@@ -424,6 +424,30 @@
         <p class="description">手動取得または5秒記録で、時刻と集計数だけをブラウザのメモリに最大120点保持します。部分取得・失敗は欠測。対象変更・再読込で消去。SQLiteや外部には保存しません。増加はFDリークの証明ではありません。</p>
       </section>
 
+      <section class="card history analysis-panel" id="syscall-inspector">
+        <h2>System Call Inspector</h2>
+        <p id="syscall-status" class="description" role="status">プロセスを選択してください</p>
+        <div class="analysis-controls">
+          <button id="syscall-load" class="recorded-button" type="button" disabled>カウンターを取得</button>
+          <button id="syscall-live" class="recorded-button" type="button" aria-pressed="false" disabled>5秒観測 OFF</button>
+          <button id="syscall-clear" class="recorded-button" type="button">履歴を消去</button>
+        </div>
+        <div class="recorded-metrics analysis-overview">
+          <div><span>Mach 累積回数 (32-bit)</span><strong id="syscall-mach">—</strong></div>
+          <div><span>Unix 累積回数 (32-bit)</span><strong id="syscall-unix">—</strong></div>
+          <div><span>Mach 回/秒</span><strong id="syscall-mach-rate">—</strong></div>
+          <div><span>Unix 回/秒</span><strong id="syscall-unix-rate">—</strong></div>
+        </div>
+        <h3>System call rate · 区間平均</h3>
+        <p class="description"><span style="color:#60a5fa">● Mach</span>　<span style="color:#34d399">● Unix</span>　<span id="syscall-scale">—</span></p>
+        <div id="syscall-bars" class="syscall-bars" role="img" aria-label="Mach と Unix の呼び出し回数の区間平均"></div>
+        <p id="syscall-note" class="description" role="status">初回は基準値のみ。</p>
+        <div class="table-wrapper analysis-table">
+          <table><thead><tr><th>時刻</th><th>観測間隔 (秒)</th><th>Mach 差分</th><th>Unix 差分</th></tr></thead><tbody id="syscall-table"></tbody></table>
+        </div>
+        <p class="description">OS報告の集計値。Machはカーネルのサービス、UnixはBSD系サービスへの呼び出しの分類です。個々の呼び出し名・順序・引数・戻り値は取得しません。32ビットの周回、欠測、プロセスの終了・変更時には差分を無効化します（複数回の周回は識別不可）。観測履歴は最大120点、ブラウザ内メモリのみ。監視自身の負荷も含みます。</p>
+      </section>
+
       <section class="card history analysis-panel" id="network-inspector">
         <h2>Network Inspector</h2>
         <p id="network-status" class="description" role="status">プロセスを選択してください</p>
@@ -606,6 +630,7 @@
     <script src="/script.js"></script>
     <script src="/history.js"></script>
     <script src="/analysis.js"></script>
+    <script src="/syscall.js"></script>
     <script src="/process_tree.js"></script>
   </body>
 </html>

@@ -18,6 +18,7 @@
       <header>
         <h1>Inside My Computer</h1>
         <p class="description">Real-time CPU & Memory Monitor</p>
+        <p id="status" role="status">接続中...</p>
       </header>
 
       <!-- ========================================
@@ -178,6 +179,7 @@
             <!-- JavaScriptが行を追加する -->
             <tbody id="process-list"></tbody>
           </table>
+          <p id="process-list-status" class="description" role="status"></p>
         </div>
       </section>
 
@@ -323,10 +325,6 @@
         <p class="description">Process CPU usage · Last 60 samples</p>
       </section>
 
-      <!-- ========================================
-           10. 接続状態
-           ======================================== -->
-      <p id="status" role="status">接続中...</p>
     </main>
 
     <!-- 外部JavaScript -->

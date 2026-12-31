@@ -10,6 +10,8 @@ let timelineIndex = 0;
 let timelinePage = 0;
 let timelinePlayback = null;
 let timelineRequest = 0;
+let timelineAiVersion = null;
+let timelineAiIndex = -1;
 
 function timelineBuckets(start,end) {
   const width = Math.ceil((end-start)/TIMELINE_POINTS);
@@ -46,26 +48,26 @@ function timelineHistory(data,start,end) {
 
 function timelineEvents(tree,review,growth,start,end) {
   const items=[];
-  const add=(source,wall,pid,created,label,evidence)=>{
+  const add=(source,wall,pid,created,kind,label,evidence)=>{
     if(!Number.isFinite(wall)||wall<start||wall>=end||!Number.isSafeInteger(pid)||pid<0)return;
-    items.push({source,wall,pid,created:Number.isFinite(created)?created:null,label,evidence});
+    items.push({source,wall,pid,created:Number.isFinite(created)?created:null,kind,label,evidence});
   };
   const kinds={appeared:"新規観測",disappeared:"一覧から消失",replaced:"PID再利用候補"};
   if(Array.isArray(tree?.events)) for(const r of tree.events.slice(0,500)){
     if(!r||!Object.hasOwn(kinds,r.kind))continue;
-    add("process",r.observed_at,r.pid,r.create_time,kinds[r.kind],typeof r.name==="string"?r.name.slice(0,512):"名称不明");
+    add("process",r.observed_at,r.pid,r.create_time,r.kind,kinds[r.kind],typeof r.name==="string"?r.name.slice(0,512):"名称不明");
   }
   // Process appearances already exist in the lifecycle source. Only include
   // candidate transitions from Security Monitor to avoid dual counting.
   for(const r of review.slice(-200)){
     if(!r||!r.candidate||!["name_changed","parent_changed","global_remote","non_loopback_listener"].includes(r.kind))continue;
     const labels={name_changed:"名称変更",parent_changed:"親PID変更",global_remote:"グローバル通信先",non_loopback_listener:"非ループバックListen"};
-    add("security",r.wall,r.pid,r.created,labels[r.kind],String(r.evidence).slice(0,1024));
+    add("security",r.wall,r.pid,r.created,r.kind,labels[r.kind],String(r.evidence).slice(0,1024));
   }
   for(const r of growth.slice(-120)){
     if(!r||!["rss","fd"].includes(r.kind)||!Number.isFinite(r.delta)||!Number.isFinite(r.span))continue;
     const value=r.kind==="rss"?(r.delta/1024**2).toFixed(2)+" MiB":r.delta+" FD";
-    add("growth",r.wall,r.pid,r.created,r.kind==="rss"?"RSS増加候補":"FD増加候補",
+    add("growth",r.wall,r.pid,r.created,r.kind,r.kind==="rss"?"RSS増加候補":"FD増加候補",
       "中央値差 +"+value+" · "+r.span.toFixed(1)+"秒");
   }
   return items.sort((a,b)=>a.wall-b.wall||a.source.localeCompare(b.source)||a.pid-b.pid);
@@ -169,6 +171,10 @@ function timelineChart(){
 function timelineMetric(v,digits=2){return Number.isFinite(v)?v.toFixed(digits):"—";}
 
 function renderTimeline(){
+  if(timelineAiVersion!==timelineData||timelineAiIndex!==timelineIndex){
+    timelineAiVersion=timelineData;timelineAiIndex=timelineIndex;
+    if(typeof window!=="undefined")window.dispatchEvent(new Event("imc-timeline-cursor"));
+  }
   const point=timelineData?.points[timelineIndex];
   const events=timelineData?.events??[];
   const bucketEvents=point?events.filter(r=>r.wall>=point.start&&r.wall<point.end):[];
@@ -221,7 +227,7 @@ async function loadTimeline(){
   const review=typeof reviewEvents==="undefined"?[]:reviewEvents;
   const growth=typeof growthTimelineEvents==="undefined"?[]:growthTimelineEvents;
   const events=timelineEvents(lifecycle,review,growth,start,end);
-  timelineData={start,end,points:model?.points??timelineBuckets(start,end),events};
+  timelineData={start,end,points:model?.points??timelineBuckets(start,end),events,historyAvailable:!!model,lifecycleAvailable:!!lifecycle};
   timelineIndex=timelineLastIndex(timelineData.points,events);
   const historyLabel=model?model.total+"保存サンプル · "+model.bucketSeconds+"秒区間":"保存履歴未取得";
   const treeLabel=lifecycle?"Lifecycle "+events.filter(e=>e.source==="process").length+"件（サーバーRAM）":"Lifecycle未取得";

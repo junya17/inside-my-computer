@@ -646,3 +646,8 @@ button.graph-node:hover { background: #2d4057; border-color: #80a5d5; }
 .timeline-legends i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:4px; }
 .timeline-replay input { flex:1; min-width:100px; }
 #timeline-event-table td:nth-child(4) { white-space:normal; overflow-wrap:anywhere; }
+
+.ai-evidence { white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto; padding:12px; background:#151d28; border:1px solid #354255; border-radius:6px; font-size:12px; }
+.ai-consent { display:flex; gap:8px; align-items:flex-start; margin:12px 0; font-size:14px; }
+.ai-hypothesis { padding:12px; border:1px solid #354255; border-radius:6px; margin:8px 0; overflow-wrap:anywhere; }
+.ai-hypothesis p { white-space:pre-wrap; }

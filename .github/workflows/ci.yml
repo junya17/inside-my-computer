@@ -48,4 +48,5 @@ jobs:
           node --check growth.js
           node --check security_review.js
           node --check timeline.js
+          node --check ai_analyzer.js
           node --test tests/*.test.cjs

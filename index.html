@@ -578,6 +578,32 @@
         <p class="description">システム履歴はSQLiteの区間平均。Processはサーバーメモリのライフサイクル観測、Security・Growthはブラウザ内の一時履歴です。欠測は空白。イベントがない区間も未観測の可能性があります。時刻は観測時刻（壁時計）であり、正確な発生・開始時刻や因果関係を保証しません。再生は1区間0.4秒の表示で実時間ではありません。</p>
       </section>
 
+      <section class="card history analysis-panel" id="ai-analyzer">
+        <h2>AI Analyzer · Local Ollama</h2>
+        <p class="description">Event Timelineの選択区間と前後2区間の匿名化集計を分析します。AIの結果は未検証の仮説です。</p>
+        <div class="analysis-controls">
+          <label>モデル<select id="ai-model"><option value="qwen2.5:3b">qwen2.5:3b</option><option value="qwen2.5-coder:3b">qwen2.5-coder:3b</option><option value="llama3.2:3b">llama3.2:3b</option></select></label>
+          <button id="ai-preview" class="recorded-button" type="button">選択区間の集計を確認</button>
+          <button id="ai-clear" class="recorded-button" type="button">結果を消去</button>
+        </div>
+        <details open><summary>Ollamaへ渡すデータ（匿名化・最大5区間）</summary>
+          <pre id="ai-evidence" class="ai-evidence">先にEvent Timelineを取得してください。</pre>
+        </details>
+        <label class="ai-consent"><input id="ai-consent" type="checkbox" disabled> Ollamaのクラウド機能を無効にしたことを確認し、この集計の送信を許可する</label>
+        <div class="analysis-controls">
+          <button id="ai-run" class="recorded-button" type="button" disabled>ローカルAIで分析</button>
+          <span id="ai-status" class="description" role="status">分析待ち</span>
+        </div>
+        <div id="ai-result" hidden>
+          <h3>AIによる仮説（未検証）</h3>
+          <p id="ai-summary"></p>
+          <div id="ai-hypotheses"></div>
+          <h3>次に確認する項目</h3><ul id="ai-checks"></ul>
+          <h3>分析の限界</h3><ul id="ai-limitations"></ul>
+        </div>
+        <p class="description">固定先 127.0.0.1:11434。PID・名前・アドレス・ファイル内容・通信内容・絶対時刻は送りません。Ollamaの設定やモデルの信頼性は利用者が確認してください。自動実行・クラウドAPI・結果の永続保存・AIによる操作は行いません。</p>
+      </section>
+
       <section class="card" id="process-tree">
         <h2>Process Tree &amp; Lifecycle</h2>
         <p id="tree-status" class="description" role="status">初回サンプルを取得中…</p>
@@ -735,5 +761,6 @@
     <script src="/security_review.js"></script>
     <script src="/process_tree.js"></script>
     <script src="/timeline.js"></script>
+    <script src="/ai_analyzer.js"></script>
   </body>
 </html>

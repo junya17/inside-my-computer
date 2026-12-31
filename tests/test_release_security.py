@@ -10,9 +10,11 @@ class ReleaseSecurityTests(unittest.IsolatedAsyncioTestCase):
             return await client.request(method,path,headers=headers)
 
     async def test_local_headers_and_no_external_docs(self):
-        for path in ["/","/script.js","/ai_analyzer.js","/openapi.json"]:
+        for path in ["/","/script.js","/ai_analyzer.js","/style.css",
+                     "/script.js?v=rc1-chart2","/style.css?v=rc1-chart2","/openapi.json"]:
             response=await self.call(path)
             self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers["cache-control"],"no-store")
             csp=response.headers["content-security-policy"]
             self.assertIn("script-src 'self';",csp)
             self.assertIn("connect-src 'self';",csp)
@@ -24,6 +26,11 @@ class ReleaseSecurityTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.headers["referrer-policy"],"no-referrer")
         for path in ["/docs","/redoc"]:
             self.assertEqual((await self.call(path)).status_code,404)
+
+    async def test_dashboard_uses_new_chart_asset_urls(self):
+        response = await self.call("/")
+        self.assertIn('src="/script.js?v=rc1-chart2"', response.text)
+        self.assertIn('href="/style.css?v=rc1-chart2"', response.text)
 
     async def test_cross_origin_and_cross_site_api_requests_rejected(self):
         for headers in [{"origin":"https://untrusted.invalid"},{"sec-fetch-site":"cross-site"},

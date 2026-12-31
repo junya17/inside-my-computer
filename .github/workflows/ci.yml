@@ -41,4 +41,5 @@ jobs:
           node --check script.js
           node --check history.js
           node --check analysis.js
+          node --check process_tree.js
           node --test tests/*.test.cjs

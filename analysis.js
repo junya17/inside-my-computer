@@ -207,6 +207,7 @@ function updateAnalysisButtons() {
   setAnalysisButton("network-load", !selected || networkBusy);
   setAnalysisButton("fd-load", !selected || fdBusy);
   setAnalysisButton("fd-live", !selected);
+  if (typeof refreshProcessWorkspace === "function") refreshProcessWorkspace();
 }
 
 function resetAnalysisSelection() {

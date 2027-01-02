@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0 Phase 1 — experimental development (not a release)
+
+- Selected-process workspace: eight Inspector navigation cards, identity-scoped observation summaries, explicit missing/partial states and responsive keyboard navigation.
+- Reuses existing read-only observations; no new OS sampling, polling, persistence or privileges.
+- Stacked on the v1.0 release candidate; release qualification is still required.
+
 ## 1.0.0rc1 — release candidate (not a release tag)
 
 - Local browser security headers, cross-origin rejection, setup and release checks.

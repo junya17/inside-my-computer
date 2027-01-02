@@ -7,7 +7,7 @@
     <title>Inside My Computer</title>
 
     <!-- 外部CSS -->
-    <link rel="stylesheet" href="/style.css?v=rc1-polish1" />
+    <link rel="stylesheet" href="/style.css?v=workspace1" />
   </head>
 
   <body>
@@ -19,7 +19,7 @@
         <h1>Inside My Computer</h1>
         <p class="description">Real-time CPU & Memory Monitor</p>
         <p id="status" role="status">接続中...</p>
-        <a class="history-jump" href="#process-tree">プロセスツリー ↓</a> · <a class="history-jump" href="#persistent-history">保存履歴を見る ↓</a>
+        <a class="history-jump" href="#process-workspace">統合プロセス解析 ↓</a> · <a class="history-jump" href="#process-tree">プロセスツリー ↓</a> · <a class="history-jump" href="#persistent-history">保存履歴を見る ↓</a>
       </header>
 
       <!-- ========================================
@@ -150,7 +150,7 @@
       <!-- ========================================
            7. プロセス一覧
            ======================================== -->
-      <section class="card processes">
+      <section class="card processes" id="top-processes">
         <h2>Top Processes</h2>
 
         <!-- 並び順の切り替え -->
@@ -189,6 +189,72 @@
           </table>
           <p id="process-list-status" class="description" role="status"></p>
         </div>
+      </section>
+
+      <section class="card history process-workspace" id="process-workspace" tabindex="-1" aria-labelledby="workspace-heading">
+        <div class="workspace-heading">
+          <h2 id="workspace-heading">Process Workspace</h2>
+          <a class="history-jump" href="#top-processes">解析対象を選ぶ ↑</a>
+        </div>
+        <p class="description">選択した1つのプロセスを中心に、各Inspectorの観測を確認できます。カードを押すと詳細画面へ移動します。</p>
+        <div class="workspace-map">
+          <div class="workspace-center">
+            <span class="workspace-center-label">Selected process</span>
+            <strong id="workspace-name">未選択</strong>
+            <span id="workspace-identity">PIDを選択してください</span>
+            <span class="workspace-center-state" id="workspace-status" role="status">観測待ち</span>
+            <a class="history-jump" href="#process-inspector">プロセス詳細 ↗</a>
+          </div>
+          <button id="workspace-cpu" class="workspace-node workspace-cpu" type="button" disabled>
+            <span class="workspace-node-title">CPU <span aria-hidden="true">↗</span></span>
+            <strong id="workspace-cpu-value">—</strong>
+            <span class="workspace-node-description">プロセスCPUタイムライン</span>
+            <span class="workspace-node-meta" id="workspace-cpu-meta">選択待ち</span>
+          </button>
+          <button id="workspace-memory" class="workspace-node workspace-memory" type="button" disabled>
+            <span class="workspace-node-title">Memory <span aria-hidden="true">↗</span></span>
+            <strong id="workspace-memory-value">—</strong>
+            <span class="workspace-node-description">仮想メモリ領域・保護権限</span>
+            <span class="workspace-node-meta" id="workspace-memory-meta">選択待ち</span>
+          </button>
+          <button id="workspace-threads" class="workspace-node workspace-threads" type="button" disabled>
+            <span class="workspace-node-title">Threads <span aria-hidden="true">↗</span></span>
+            <strong id="workspace-threads-value">—</strong>
+            <span class="workspace-node-description">OSスレッド・実行状態</span>
+            <span class="workspace-node-meta" id="workspace-threads-meta">選択待ち</span>
+          </button>
+          <button id="workspace-fd" class="workspace-node workspace-fd" type="button" disabled>
+            <span class="workspace-node-title">File Descriptors <span aria-hidden="true">↗</span></span>
+            <strong id="workspace-fd-value">—</strong>
+            <span class="workspace-node-description">FD番号・種類</span>
+            <span class="workspace-node-meta" id="workspace-fd-meta">選択待ち</span>
+          </button>
+          <button id="workspace-network" class="workspace-node workspace-network" type="button" disabled>
+            <span class="workspace-node-title">Network <span aria-hidden="true">↗</span></span>
+            <strong id="workspace-network-value">—</strong>
+            <span class="workspace-node-description">TCP・UDPソケット</span>
+            <span class="workspace-node-meta" id="workspace-network-meta">選択待ち</span>
+          </button>
+          <button id="workspace-syscall" class="workspace-node workspace-syscall" type="button" disabled>
+            <span class="workspace-node-title">System Calls <span aria-hidden="true">↗</span></span>
+            <strong id="workspace-syscall-value">—</strong>
+            <span class="workspace-node-description">Mach・Unix集計カウンター</span>
+            <span class="workspace-node-meta" id="workspace-syscall-meta">選択待ち</span>
+          </button>
+          <button id="workspace-growth" class="workspace-node workspace-growth" type="button" disabled>
+            <span class="workspace-node-title">Resource Growth <span aria-hidden="true">↗</span></span>
+            <strong id="workspace-growth-value">—</strong>
+            <span class="workspace-node-description">RSS・FDの増加候補</span>
+            <span class="workspace-node-meta" id="workspace-growth-meta">選択待ち</span>
+          </button>
+          <button id="workspace-relationship" class="workspace-node workspace-relationship" type="button" disabled>
+            <span class="workspace-node-title">Relationship <span aria-hidden="true">↗</span></span>
+            <strong id="workspace-relationship-value">—</strong>
+            <span class="workspace-node-description">親子関係とライフサイクル</span>
+            <span class="workspace-node-meta" id="workspace-relationship-meta">選択待ち</span>
+          </button>
+        </div>
+        <p class="description workspace-note">観測値は同時刻ではありません。CPUは論理CPU 1個 = 100%。手動取得や5秒観測は詳細画面で開始し、未取得・アクセス制限はゼロと区別します。線は解析のつながりで、因果関係ではありません。</p>
       </section>
 
       <!-- ========================================
@@ -243,8 +309,9 @@
       <!-- ========================================
      9. Thread Inspector
      ======================================== -->
-      <section class="card processes thread-inspector">
+      <section class="card processes thread-inspector" id="thread-inspector" tabindex="-1">
         <h2>Thread Inspector</h2>
+        <a class="workspace-back history-jump" href="#process-workspace">統合プロセス解析へ戻る ↑</a>
 
         <!-- 選択中のプロセスとスレッド数 -->
         <p id="thread-inspector-status" class="description" role="status">
@@ -323,8 +390,9 @@
       <!-- ========================================
      Process CPU Timeline
      ======================================== -->
-      <section class="card history">
+      <section class="card history" id="process-cpu-inspector" tabindex="-1">
         <h2>Process CPU Timeline</h2>
+        <a class="workspace-back history-jump" href="#process-workspace">統合プロセス解析へ戻る ↑</a>
 
         <!-- 現在の監視対象とCPU使用率 -->
         <p id="process-cpu-status">Select a process to start monitoring.</p>
@@ -335,10 +403,11 @@
         <p class="description">Process CPU usage · Last 60 samples</p>
       </section>
 
-      <section class="card history analysis-panel" id="memory-map-inspector">
+      <section class="card history analysis-panel" id="memory-map-inspector" tabindex="-1">
         <div class="recorded-header">
           <div>
             <h2>Memory Map Inspector</h2>
+        <a class="workspace-back history-jump" href="#process-workspace">統合プロセス解析へ戻る ↑</a>
             <p class="description" id="regions-status" role="status">プロセスを選択してください</p>
           </div>
         </div>
@@ -381,8 +450,9 @@
         <p class="description">1回128領域、アドレス順。ページ数はOSの報告値で共有ページを重複計上する場合があります。内容やファイルパスは読み取りません。</p>
       </section>
 
-      <section class="card history analysis-panel" id="fd-inspector">
+      <section class="card history analysis-panel" id="fd-inspector" tabindex="-1">
         <h2>File Descriptor Inspector</h2>
+        <a class="workspace-back history-jump" href="#process-workspace">統合プロセス解析へ戻る ↑</a>
         <p id="fd-status" class="description" role="status">プロセスを選択してください</p>
         <div class="analysis-controls">
           <button type="button" id="fd-load" class="recorded-button" disabled>FDを取得</button>
@@ -424,8 +494,9 @@
         <p class="description">手動取得または5秒記録で、時刻と集計数だけをブラウザのメモリに最大120点保持します。部分取得・失敗は欠測。対象変更・再読込で消去。SQLiteや外部には保存しません。増加はFDリークの証明ではありません。</p>
       </section>
 
-      <section class="card history analysis-panel" id="syscall-inspector">
+      <section class="card history analysis-panel" id="syscall-inspector" tabindex="-1">
         <h2>System Call Inspector</h2>
+        <a class="workspace-back history-jump" href="#process-workspace">統合プロセス解析へ戻る ↑</a>
         <p id="syscall-status" class="description" role="status">プロセスを選択してください</p>
         <div class="analysis-controls">
           <button id="syscall-load" class="recorded-button" type="button" disabled>カウンターを取得</button>
@@ -448,8 +519,9 @@
         <p class="description">OS報告の集計値。Machはカーネルのサービス、UnixはBSD系サービスへの呼び出しの分類です。個々の呼び出し名・順序・引数・戻り値は取得しません。32ビットの周回、欠測、プロセスの終了・変更時には差分を無効化します（複数回の周回は識別不可）。観測履歴は最大120点、ブラウザ内メモリのみ。監視自身の負荷も含みます。</p>
       </section>
 
-      <section class="card history analysis-panel" id="growth-inspector">
+      <section class="card history analysis-panel" id="growth-inspector" tabindex="-1">
         <h2>Resource Growth Inspector</h2>
+        <a class="workspace-back history-jump" href="#process-workspace">統合プロセス解析へ戻る ↑</a>
         <p id="growth-status" class="description" role="status">プロセスを選択してください</p>
         <div class="analysis-controls">
           <button id="growth-live" class="recorded-button" type="button" aria-pressed="false" disabled>5秒観測 OFF</button>
@@ -476,8 +548,9 @@
         <p class="description">直近最大12点、最低7点・30秒。最初と最後の3点の中央値がRSS 16 MiB以上またはFD 8個以上増え、3区間以上増加し、80%以上の区間が非減少なら増加候補。15秒超の欠測・取得失敗で評価をリセット。キャッシュや通常の負荷でも増加するため、リークを証明するものではありません。履歴はブラウザのメモリのみ。自動終了・修復は行いません。</p>
       </section>
 
-      <section class="card history analysis-panel" id="network-inspector">
+      <section class="card history analysis-panel" id="network-inspector" tabindex="-1">
         <h2>Network Inspector</h2>
+        <a class="workspace-back history-jump" href="#process-workspace">統合プロセス解析へ戻る ↑</a>
         <p id="network-status" class="description" role="status">プロセスを選択してください</p>
         <div class="analysis-controls">
           <button type="button" id="network-load" class="recorded-button" disabled>通信ソケットを取得</button>
@@ -607,8 +680,9 @@
         <p class="description">固定先 127.0.0.1:11434。PID・名前・アドレス・ファイル内容・通信内容・絶対時刻は送りません。Ollamaの設定やモデルの信頼性は利用者が確認してください。自動実行・クラウドAPI・結果の永続保存・AIによる操作は行いません。</p>
       </section>
 
-      <section class="card" id="process-tree">
+      <section class="card" id="process-tree" tabindex="-1">
         <h2>Process Tree &amp; Lifecycle</h2>
+        <a class="workspace-back history-jump" href="#process-workspace">統合プロセス解析へ戻る ↑</a>
         <p id="tree-status" class="description" role="status">初回サンプルを取得中…</p>
         <div class="recorded-controls">
           <label>検索（名前・PID）
@@ -756,7 +830,7 @@
     </main>
 
     <!-- 外部JavaScript -->
-    <script src="/script.js?v=rc1-chart2"></script>
+    <script src="/script.js?v=workspace1"></script>
     <script src="/history.js"></script>
     <script src="/analysis.js"></script>
     <script src="/syscall.js"></script>
@@ -765,5 +839,6 @@
     <script src="/process_tree.js"></script>
     <script src="/timeline.js"></script>
     <script src="/ai_analyzer.js?v=rc1-polish1"></script>
+    <script src="/process_workspace.js?v=workspace1"></script>
   </body>
 </html>

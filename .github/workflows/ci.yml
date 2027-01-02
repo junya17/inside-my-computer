@@ -49,6 +49,7 @@ jobs:
           node --check security_review.js
           node --check timeline.js
           node --check ai_analyzer.js
+          node --check process_workspace.js
           node --test tests/*.test.cjs
 
       - name: Short local runtime smoke

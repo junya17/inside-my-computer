@@ -35,6 +35,7 @@ function syscallButtons() {
   const selected = selectionSnapshot();
   setAnalysisButton("syscall-load", !selected || syscallBusy);
   setAnalysisButton("syscall-live", !selected);
+  if (typeof refreshProcessWorkspace === "function") refreshProcessWorkspace();
 }
 
 function setSyscallLive(value) {

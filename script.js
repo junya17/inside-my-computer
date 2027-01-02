@@ -1151,6 +1151,7 @@ async function updateSelectedProcess() {
 
     // グラフを再描画
     drawProcessMemoryChart();
+    if (typeof captureWorkspaceDetail === "function") captureWorkspaceDetail(process);
   } catch (error) {
     // 監視対象が変わっていない場合だけエラーを表示
     if (
@@ -1158,6 +1159,7 @@ async function updateSelectedProcess() {
       selectedProcessCreateTime === createTime && processSelectionVersion === version
     ) {
       // 取得失敗時は古い数値を表示しない
+      if (typeof clearWorkspaceDetail === "function") clearWorkspaceDetail(true);
       clearInspector();
       resetProcessCpuHistory();
       processMemoryHistory.length = 0;

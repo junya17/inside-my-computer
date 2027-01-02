@@ -9,7 +9,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
   done
 fi
 "$PYTHON" -m unittest discover -s tests -v
-for js in script history analysis process_tree syscall growth security_review timeline ai_analyzer; do
+for js in script history analysis process_tree syscall growth security_review timeline ai_analyzer process_workspace; do
   node --check "$js.js"
 done
 node --test tests/*.test.cjs

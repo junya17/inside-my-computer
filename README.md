@@ -74,6 +74,33 @@ native Thread or Memory Map Inspector is unavailable.
 
 Use the provided single-worker launcher; do not run multiple Uvicorn workers.
 
+## Process Workspace (2.0 Phase 1 experimental)
+
+The Process Workspace appears below Top Processes. Choose a process in the
+existing list, by PID, or in Process Tree; the center shows its selected
+identity and the cards open the existing CPU, Thread, Memory Map, FD,
+Network, System Call, Resource Growth and relationship inspectors. Use the
+return link in each inspector to move back to the workspace.
+
+The overview reuses verified detail samples and existing on-demand observations.
+It does not add any collection requests, polling loops, storage, or native
+permissions. A warm-up CPU sample, unavailable measurement, or busy on-demand
+query is not zero. Detail cards indicate browser receipt time (the detail API
+provides a monotonic timestamp, not wall time); manual observations use the
+API-reported observation time. Memory shows process RSS alongside the last
+observed VM region page count, not a total mapping count. FD truncation is a
+lower bound, socket records are OS-reported, and system-call rates are interval
+averages. Resource Growth remains a heuristic, never a confirmed leak.
+The cards are not an atomic snapshot; the lines represent navigation
+relationships, not causation. Expensive collection or optional 5-second
+recording is still initiated only in the corresponding Inspector.
+
+Changing process identity (PID and creation time), ending the process, or
+encountering a failed detail request clears the relevant view; stale results
+cannot be attributed to another selection. This is an experimental layer on the
+v1.0.0rc1 prerequisite. The v1.0 Mac manual acceptance, long-duration run and
+release approval remain separate work; this is not a final 2.0 release.
+
 ## Meaning of the numbers
 
 - System CPU uses 0–100% across logical cores; process and thread CPU usage uses

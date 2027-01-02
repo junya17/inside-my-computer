@@ -381,6 +381,11 @@ def get_javascript():
     )
 
 
+@app.get("/process_workspace.js")
+def get_process_workspace_javascript():
+    return FileResponse(BASE_DIR / "process_workspace.js", media_type="text/javascript")
+
+
 @app.get("/analysis.js")
 def get_analysis_javascript():
     return FileResponse(BASE_DIR / "analysis.js", media_type="text/javascript")

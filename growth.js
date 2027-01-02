@@ -86,6 +86,7 @@ function growthButtons() {
     b.textContent = "5秒観測 " + (growthLive ? "ON" : "OFF");
     b.setAttribute("aria-pressed", String(growthLive));
   }
+  if (typeof refreshProcessWorkspace === "function") refreshProcessWorkspace();
 }
 
 function renderGrowth() {
